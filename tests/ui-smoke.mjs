@@ -188,6 +188,13 @@ async function main() {
     (await waitFor(() => evaluate('document.getElementById("t-comment-count").textContent'))) === '0'
   );
 
+  const hintText = await waitFor(() => evaluate('document.getElementById("t-comment-hint").textContent'));
+  check(
+    '进展输入区提示自动时间戳',
+    /保存时自动记录时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(hintText),
+    hintText
+  );
+
   const addComment = (text) =>
     evaluate(`(() => {
       const box = document.getElementById('t-comment-input');
@@ -216,6 +223,11 @@ async function main() {
     commentOrder.length === 2 && commentOrder[0].includes('第二条') && commentOrder[1].includes('第一条'),
     commentOrder.join(' | ')
   );
+
+  const commentTime = await evaluate(
+    'document.querySelector("#t-comment-list .comment-meta span")?.textContent || ""'
+  );
+  check('进展条目显示完整时间戳', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(commentTime), commentTime);
 
   await evaluate('document.getElementById("task-dialog").close()');
   check(

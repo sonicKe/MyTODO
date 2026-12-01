@@ -72,6 +72,7 @@ const el = {
   tCommentCount: document.getElementById('t-comment-count'),
   tCommentInput: document.getElementById('t-comment-input'),
   tCommentAdd: document.getElementById('t-comment-add'),
+  tCommentHint: document.getElementById('t-comment-hint'),
   progressDialog: document.getElementById('progress-dialog'),
   progressForm: document.getElementById('progress-form'),
   progressHint: document.getElementById('progress-hint'),
@@ -150,6 +151,15 @@ function fmtTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 完整时间戳（含年份），用于进展记录 */
+function fmtDateTime(iso) {
+  const d = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(
+    d.getMinutes()
+  )}`;
 }
 
 function clockNow() {
@@ -700,7 +710,7 @@ function taskItem(task) {
       h(
         'p',
         { class: 'task-comment', title: comments.length > 1 ? `共 ${comments.length} 条进展，双击查看全部` : latest.body },
-        h('span', { class: 'comment-time', text: `进展 ${fmtTime(latest.created_at)}` }),
+        h('span', { class: 'comment-time', text: `进展 ${fmtDateTime(latest.created_at)}` }),
         h('span', { class: 'comment-text', text: latest.body }),
         comments.length > 1 ? h('span', { class: 'comment-more', text: `+${comments.length - 1}` }) : null
       )
@@ -855,6 +865,7 @@ function openTaskDialog(taskId) {
   el.tNote.value = task.note || '';
   el.tCommentInput.value = '';
   renderDialogComments(task.id);
+  startCommentHint();
 
   el.taskDialog.showModal();
   el.tTitle.focus();
@@ -916,6 +927,25 @@ async function onTaskSubmit(event) {
 
 /* ---------------- 进展记录 ---------------- */
 
+let commentHintTimer = null;
+
+/** 时间戳在保存时由服务端写入，这里实时提示「将会记录的时间」 */
+function updateCommentHint() {
+  if (!el.tCommentHint) return;
+  el.tCommentHint.textContent = `保存时自动记录时间：${fmtDateTime(new Date())}`;
+}
+
+function startCommentHint() {
+  updateCommentHint();
+  clearInterval(commentHintTimer);
+  commentHintTimer = setInterval(updateCommentHint, 15000);
+}
+
+function stopCommentHint() {
+  clearInterval(commentHintTimer);
+  commentHintTimer = null;
+}
+
 function renderDialogComments(taskId) {
   const list = taskComments(taskId);
   el.tCommentCount.textContent = String(list.length);
@@ -935,7 +965,7 @@ function renderDialogComments(taskId) {
         h(
           'div',
           { class: 'comment-meta' },
-          h('span', { text: fmtTime(comment.created_at) }),
+          h('span', { text: fmtDateTime(comment.created_at) }),
           h('button', {
             class: 'link-btn link-tiny',
             type: 'button',
@@ -967,6 +997,7 @@ async function addTaskComment() {
     el.tCommentInput.value = '';
     await refresh(); // 同步列表中的「最新进展」
     if (el.taskDialog.open) renderDialogComments(taskId);
+    updateCommentHint();
     toast('已添加进展');
   } catch (err) {
     toast(err.message || '添加失败', 'error');
@@ -1154,7 +1185,10 @@ function bindEvents() {
     }
     dialog.addEventListener('close', () => {
       if (dialog === el.projectDialog) editingProjectId = null;
-      if (dialog === el.taskDialog) editingTaskId = null;
+      if (dialog === el.taskDialog) {
+        editingTaskId = null;
+        stopCommentHint();
+      }
     });
   }
 

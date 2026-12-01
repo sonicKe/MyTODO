@@ -230,6 +230,30 @@ async function main() {
     if (index > 1) statusValues.add(row.getCell(3).value);
   });
   check('事项明细状态列取值为 已完成/未完成', [...statusValues].every((v) => ['已完成', '未完成'].includes(v)));
+
+  const commentSheet = wb.getWorksheet('进展明细');
+  check('工作簿包含「进展明细」工作表', !!commentSheet);
+  const commentHeaders = commentSheet ? commentSheet.getRow(1).values.slice(1) : [];
+  check(
+    '进展明细表头正确',
+    commentHeaders.join('|') === '项目|事项|序号|记录时间|进展内容',
+    commentHeaders.join('|')
+  );
+
+  let commentRow = null;
+  if (commentSheet) {
+    commentSheet.eachRow((row, index) => {
+      if (index === 1) return;
+      if (row.getCell(2).value === '改过标题的事项') commentRow = row;
+    });
+  }
+  check(
+    '进展明细导出全部进展并带时间戳',
+    !!commentRow &&
+      commentRow.getCell(5).value === '第二条进展：补充边界用例' &&
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(commentRow.getCell(4).value)),
+    commentRow ? `time=${commentRow.getCell(4).value} body=${commentRow.getCell(5).value}` : '未找到行'
+  );
   console.log(`  导出文件：${outFile}（${(buffer.length / 1024).toFixed(1)} KB）`);
 
   /* 9. 清除已完成 */

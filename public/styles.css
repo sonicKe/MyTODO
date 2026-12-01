@@ -1469,3 +1469,24 @@ textarea {
   font-size: 10.5px;
   font-weight: 650;
 }
+
+/* 进展输入区：自动时间戳提示 */
+.comment-hint {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-hint::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.65;
+  flex: none;
+}

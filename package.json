@@ -1,6 +1,6 @@
 {
   "name": "todo-projects",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "MyTODO：项目 / 事项 两级待办应用，SQLite 自动持久化，支持手动进度、进展记录与 Excel 导出",
@@ -12,6 +12,7 @@
     "test": "node tests/smoke.mjs",
     "test:ui": "node tests/ui-smoke.mjs",
     "export": "node scripts/export.mjs",
+    "example": "node scripts/make-example.mjs",
     "archive": "node scripts/archive.mjs"
   },
   "engines": {
