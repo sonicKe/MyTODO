@@ -17,6 +17,106 @@ const PRIORITY_META = {
   low: { label: '低', className: 'p-low' },
 };
 
+/** 项目主题色 / 事项颜色：16 色 */
+const COLORS = [
+  { hex: '#64748B', name: '石板灰' },
+  { hex: '#DC2626', name: '红色' },
+  { hex: '#EA580C', name: '橙色' },
+  { hex: '#D97706', name: '琥珀' },
+  { hex: '#CA8A04', name: '金黄' },
+  { hex: '#65A30D', name: '青柠' },
+  { hex: '#059669', name: '绿色' },
+  { hex: '#0D9488', name: '青色' },
+  { hex: '#0891B2', name: '湖蓝' },
+  { hex: '#0284C7', name: '天蓝' },
+  { hex: '#2563EB', name: '蓝色' },
+  { hex: '#4F46E5', name: '靛蓝' },
+  { hex: '#7C3AED', name: '紫色' },
+  { hex: '#C026D3', name: '洋红' },
+  { hex: '#DB2777', name: '粉色' },
+  { hex: '#92400E', name: '棕色' },
+];
+
+/** 事项标签：16 个内置图形（与服务端 TASK_ICONS 保持一致） */
+const TAG_ICONS = {
+  flag: {
+    label: '旗子',
+    color: '#DC2626',
+    path: '<path d="M6 21V3.5"/><path d="M6 4.6h11l-2.4 3.9 2.4 3.9H6"/>',
+  },
+  check: { label: '对勾', color: '#059669', path: '<path d="M4.5 12.5l4.5 4.5L19.5 7"/>' },
+  cross: { label: '叉号', color: '#64748B', path: '<path d="M6 6l12 12M18 6L6 18"/>' },
+  star: {
+    label: '星标',
+    color: '#D97706',
+    path: '<path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 17l-5.2 2.6 1-5.8L3.6 9.7l5.8-.8z"/>',
+  },
+  question: {
+    label: '疑问',
+    color: '#7C3AED',
+    path: '<circle cx="12" cy="12" r="8.4"/><path d="M9.7 9.6a2.4 2.4 0 114.5 1c-.3.6-.9 1-1.5 1.4-.5.3-.7.8-.7 1.4v.3"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>',
+  },
+  alert: {
+    label: '注意',
+    color: '#EA580C',
+    path: '<circle cx="12" cy="12" r="8.4"/><path d="M12 7.6v5.6"/><circle cx="12" cy="16.7" r=".9" fill="currentColor" stroke="none"/>',
+  },
+  clock: { label: '时钟', color: '#0284C7', path: '<circle cx="12" cy="12" r="8.4"/><path d="M12 7.6V12l3.2 2"/>' },
+  calendar: {
+    label: '日历',
+    color: '#0D9488',
+    path: '<rect x="4.2" y="5.6" width="15.6" height="14.2" rx="2"/><path d="M4.2 10.2h15.6M8.4 3.6v3.4M15.6 3.6v3.4"/>',
+  },
+  bookmark: { label: '书签', color: '#4F46E5', path: '<path d="M7 4.2h10v16l-5-3.8-5 3.8z"/>' },
+  bulb: {
+    label: '灵感',
+    color: '#CA8A04',
+    path: '<path d="M12 3.6a5.4 5.4 0 00-3.3 9.7c.5.4.8 1 .8 1.6v1h5v-1c0-.6.3-1.2.8-1.6A5.4 5.4 0 0012 3.6z"/><path d="M9.8 17.6h4.4M10.4 20.2h3.2"/>',
+  },
+  flame: {
+    label: '紧急',
+    color: '#F97316',
+    path: '<path d="M12 3.4c2.9 3.9 5.4 5.9 5.4 9.4a5.4 5.4 0 11-10.8 0c0-1.9.8-3.2 2-4.5.4 1.3 1 2.1 1.9 2.6.6-2.4.5-4.4 1.5-7.5z"/>',
+  },
+  bolt: { label: '闪电', color: '#EAB308', path: '<path d="M13.2 3L6.4 13.4h4.3L9.9 21l7-10.9h-4.3z"/>' },
+  target: {
+    label: '目标',
+    color: '#DB2777',
+    path: '<circle cx="12" cy="12" r="7.4"/><circle cx="12" cy="12" r="2.6"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3"/>',
+  },
+  doc: {
+    label: '文档',
+    color: '#2563EB',
+    path: '<path d="M6.4 3.6h7l4.2 4.2v12.6H6.4z"/><path d="M13.2 3.8v4.4h4.4M9 12h6M9 15.4h6"/>',
+  },
+  heart: {
+    label: '关注',
+    color: '#E11D48',
+    path: '<path d="M12 20.2s-7.2-4.4-7.2-9.1a3.9 3.9 0 017-2.3 3.9 3.9 0 017 2.3c0 4.7-6.8 9.1-6.8 9.1z"/>',
+  },
+  list: { label: '清单', color: '#92400E', path: '<path d="M4.5 7h15M4.5 12h15M4.5 17h10"/>' },
+};
+
+const DEFAULT_PROJECT_COLOR = '#4F46E5';
+
+function tagSvg(key, size = 14) {
+  const meta = TAG_ICONS[key];
+  if (!meta) return null;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${meta.path}</svg>`;
+  return tpl.content.firstElementChild;
+}
+
+/** 事项标签的显示色：显式颜色优先，否则用图标内置色 */
+function taskTagColor(task) {
+  if (task.color) return task.color;
+  return task.icon && TAG_ICONS[task.icon] ? TAG_ICONS[task.icon].color : null;
+}
+
+function projectThemeColor(project) {
+  return (project && project.color) || DEFAULT_PROJECT_COLOR;
+}
+
 const ICON = {
   edit: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18 10a2.83 2.83 0 0 0-4-4L4 16v4Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V4.8h5V7"/><path d="M6.5 7l.9 13h9.2l.9-13"/></svg>',
@@ -62,12 +162,15 @@ const el = {
   pStatus: document.getElementById('p-status'),
   pDue: document.getElementById('p-due'),
   pSubmit: document.getElementById('p-submit'),
+  pColors: document.getElementById('p-colors'),
   taskDialog: document.getElementById('task-dialog'),
   taskForm: document.getElementById('task-form'),
   tTitle: document.getElementById('t-title'),
   tPriority: document.getElementById('t-priority'),
   tDue: document.getElementById('t-due'),
   tNote: document.getElementById('t-note'),
+  tIcons: document.getElementById('t-icons'),
+  tColors: document.getElementById('t-colors'),
   tCommentList: document.getElementById('t-comment-list'),
   tCommentCount: document.getElementById('t-comment-count'),
   tCommentInput: document.getElementById('t-comment-input'),
@@ -86,6 +189,9 @@ const el = {
 let ui = {};
 let editingProjectId = null;
 let editingTaskId = null;
+let draftProjectColor = null;
+let draftTaskIcon = null;
+let draftTaskColor = null;
 
 /* ---------------- 小工具 ---------------- */
 
@@ -377,8 +483,9 @@ function projectItem(project) {
     )
   );
 
-  li.addEventListener('click', () => selectProject(project.id));
-  li.addEventListener('keydown', (event) => {
+  li.style.setProperty('--project-color', projectThemeColor(project));
+
+  li.addEventListener('click', () => selectProject(project.id));  li.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       selectProject(project.id);
@@ -530,6 +637,12 @@ function buildShell(project) {
     'aria-label': '添加事项',
     autocomplete: 'off',
   });
+  ui.taskTag = h('select', { 'aria-label': '标签' });
+  ui.taskTag.append(h('option', { value: '', text: '无标签' }));
+  for (const [key, meta] of Object.entries(TAG_ICONS)) {
+    ui.taskTag.append(h('option', { value: key, text: meta.label }));
+  }
+
   ui.taskPriority = h('select', { 'aria-label': '优先级' });
   for (const [value, meta] of Object.entries(PRIORITY_META)) {
     ui.taskPriority.append(h('option', { value, text: `${meta.label}优先级` }));
@@ -556,7 +669,7 @@ function buildShell(project) {
     'section',
     { class: 'composer', 'aria-label': '添加事项' },
     h('div', { class: 'composer-main' }, ui.taskInput, addBtn),
-    h('div', { class: 'composer-meta' }, ui.taskPriority, ui.taskDue, ui.taskNote)
+    h('div', { class: 'composer-meta' }, ui.taskTag, ui.taskPriority, ui.taskDue, ui.taskNote)
   );
 
   /* --- 筛选 --- */
@@ -599,6 +712,8 @@ function buildShell(project) {
 
 function updateHeader(project) {
   const meta = STATUS_META[project.status] || STATUS_META.active;
+
+  el.content.style.setProperty('--project-color', projectThemeColor(project));
 
   ui.name.textContent = project.name;
   ui.pill.textContent = meta.label;
@@ -694,12 +809,24 @@ function taskItem(task) {
     chips.append(h('span', { class: 'chip chip-note', text: '备注' }));
   }
 
-  const main = h(
-    'div',
-    { class: 'task-main' },
-    h('div', { class: 'task-title', text: task.title, title: '双击编辑' }),
-    chips
-  );
+  const tagColor = taskTagColor(task);
+  const head = h('div', { class: 'task-head' });
+  if (task.icon) {
+    head.append(
+      h(
+        'span',
+        {
+          class: 'task-tag',
+          style: `color:${tagColor};background:color-mix(in srgb, ${tagColor} 15%, transparent)`,
+          title: TAG_ICONS[task.icon] ? TAG_ICONS[task.icon].label : '',
+        },
+        tagSvg(task.icon, 13)
+      )
+    );
+  }
+  head.append(h('div', { class: 'task-title', text: task.title, title: '双击编辑' }));
+
+  const main = h('div', { class: 'task-main' }, head, chips);
   if (task.note) main.append(h('p', { class: 'task-note', text: task.note }));
 
   // 列表里只展示最新一条进展，其余进详情
@@ -764,11 +891,14 @@ async function addTask() {
     return;
   }
 
+  const icon = ui.taskTag.value || null;
   const body = {
     title,
     priority: ui.taskPriority.value,
     due_date: ui.taskDue.value,
     note: ui.taskNote.value.trim(),
+    icon,
+    color: icon ? TAG_ICONS[icon].color : null,
   };
 
   await mutate(() => api(`/api/projects/${project.id}/tasks`, { method: 'POST', body }));
@@ -776,6 +906,7 @@ async function addTask() {
   ui.taskNote.value = '';
   ui.taskDue.value = '';
   ui.taskPriority.value = 'medium';
+  ui.taskTag.value = '';
   ui.taskInput.focus();
 }
 
@@ -836,6 +967,83 @@ function clearCompleted() {
   );
 }
 
+/* ---------------- 取色器 / 标签选择器 ---------------- */
+
+function buildSwatches(container, activeHex, onPick) {
+  const active = activeHex ? activeHex.toUpperCase() : null;
+  container.replaceChildren(
+    h('button', {
+      type: 'button',
+      class: `swatch swatch-none${active ? '' : ' is-active'}`,
+      title: '默认',
+      'aria-label': '默认颜色',
+      onClick: () => onPick(null),
+    }),
+    ...COLORS.map((color) =>
+      h('button', {
+        type: 'button',
+        class: `swatch${active === color.hex ? ' is-active' : ''}`,
+        style: `background:${color.hex}`,
+        title: color.name,
+        'aria-label': color.name,
+        dataset: { hex: color.hex },
+        onClick: () => onPick(color.hex),
+      })
+    )
+  );
+}
+
+function buildIconGrid(container, activeKey, onPick) {
+  container.replaceChildren(
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `tag-cell${activeKey ? '' : ' is-active'}`,
+        title: '无标签',
+        'aria-label': '无标签',
+        onClick: () => onPick(null),
+      },
+      h('span', { class: 'tag-none', text: '无' })
+    ),
+    ...Object.entries(TAG_ICONS).map(([key, meta]) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `tag-cell${activeKey === key ? ' is-active' : ''}`,
+          title: meta.label,
+          'aria-label': meta.label,
+          dataset: { icon: key },
+          onClick: () => onPick(key),
+        },
+        tagSvg(key, 15)
+      )
+    )
+  );
+}
+
+function pickProjectColor(hex) {
+  draftProjectColor = hex;
+  buildSwatches(el.pColors, draftProjectColor, pickProjectColor);
+}
+
+function pickTaskIcon(key) {
+  draftTaskIcon = key;
+  if (!key) {
+    draftTaskColor = null;
+  } else if (!draftTaskColor) {
+    draftTaskColor = TAG_ICONS[key].color;
+  }
+  buildIconGrid(el.tIcons, draftTaskIcon, pickTaskIcon);
+  buildSwatches(el.tColors, draftTaskColor, pickTaskColor);
+}
+
+function pickTaskColor(hex) {
+  draftTaskColor = hex;
+  buildSwatches(el.tColors, draftTaskColor, pickTaskColor);
+}
+
 /* ---------------- 弹窗 ---------------- */
 
 function openProjectDialog(projectId) {
@@ -848,6 +1056,8 @@ function openProjectDialog(projectId) {
   el.pDesc.value = project ? project.description || '' : '';
   el.pStatus.value = project ? project.status : 'active';
   el.pDue.value = project ? project.due_date || '' : '';
+  draftProjectColor = project ? project.color || null : null;
+  buildSwatches(el.pColors, draftProjectColor, pickProjectColor);
 
   el.projectDialog.showModal();
   el.pName.focus();
@@ -864,6 +1074,10 @@ function openTaskDialog(taskId) {
   el.tDue.value = task.due_date || '';
   el.tNote.value = task.note || '';
   el.tCommentInput.value = '';
+  draftTaskIcon = task.icon || null;
+  draftTaskColor = task.color || null;
+  buildIconGrid(el.tIcons, draftTaskIcon, pickTaskIcon);
+  buildSwatches(el.tColors, draftTaskColor, pickTaskColor);
   renderDialogComments(task.id);
   startCommentHint();
 
@@ -886,6 +1100,7 @@ async function onProjectSubmit(event) {
     description: el.pDesc.value.trim(),
     status: el.pStatus.value,
     due_date: el.pDue.value,
+    color: draftProjectColor,
   };
   const targetId = editingProjectId;
   el.projectDialog.close();
@@ -919,6 +1134,8 @@ async function onTaskSubmit(event) {
     priority: el.tPriority.value,
     due_date: el.tDue.value,
     note: el.tNote.value.trim(),
+    icon: draftTaskIcon,
+    color: draftTaskColor,
   };
   el.taskDialog.close();
 

@@ -2,7 +2,7 @@
 
 一个两级结构的 TODO 应用：**项目 → 事项**。左侧选项目，右侧管事项；改动即时写入 SQLite，一键导出 Excel。
 
-> 当前版本 **v1.1.1**（2026-12-01）· 需求基线见 [docs/需求规格说明书-v1.1.md](docs/需求规格说明书-v1.1.md)
+> 当前版本 **v1.2.0**（2026-12-01）· 需求基线见 [docs/需求规格说明书-v1.2.md](docs/需求规格说明书-v1.2.md)
 
 ![界面预览](docs/preview.png)
 
@@ -11,6 +11,7 @@
 **项目（第一级）**
 
 - 新建 / 编辑 / 删除项目，支持名称、描述、截止日期
+- 背景主题色：16 色 + 默认，侧栏色条、内容区顶栏与进度条同步换色
 - 状态四档：未开始、进行中、已搁置、已完成，下拉即时切换
 - 进度双模式：默认按 `已完成事项 / 全部事项` 自动汇总；也可手动填写（如 60%），手动值优先并标「手动」，可一键恢复自动
 - 一键「全部完成」把项目下所有事项收尾；「重新开始」把状态拨回进行中
@@ -18,6 +19,7 @@
 **事项（第二级）**
 
 - 输入框回车即加，支持优先级（高中低）、截止日期、备注
+- 标签与颜色：16 个内置图形标签（旗子、对勾、叉号、星标、疑问、注意、时钟、日历、书签、灵感、紧急、闪电、目标、文档、关注、清单），每个事项可单独配色，列表直接显示色块
 - 勾选完成、双击编辑、删除；已完成事项自动沉到底部
 - 筛选：全部 / 进行中 / 已完成，带实时计数
 - 进展记录：每条事项可多次追加进展 comment，永久累计；列表只显示最新一条（多条标 `+N`），详情里查看全部并可单条删除
@@ -26,7 +28,7 @@
 **数据与导出**
 
 - 每次改动立即落库，侧栏显示「已自动保存 · 时:分:秒」
-- 导出 Excel：`项目总览`（含进度来源、合计行公式）+ `事项明细`（含最新进展、进展条数）+ `进展明细`（一条进展一行，带时间戳、完整不截断），均带表头样式、冻结首行、自动筛选
+- 导出 Excel：`项目总览`（含进度来源、主题色、合计行公式）+ `事项明细`（含标签、颜色、最新进展、进展条数）+ `进展明细`（一条进展一行，带时间戳、完整不截断），均带表头样式、冻结首行、自动筛选
 - 多标签页 / 多设备同时打开时，每 30 秒自动同步一次
 
 ## 快速开始
@@ -90,7 +92,8 @@ TODO/
 ├─ docs/
 │  ├─ preview.png          界面截图
 │  ├─ 需求规格说明书-v1.0.md   1.0 需求归档（冻结）
-│  └─ 需求规格说明书-v1.1.md   1.1 增量规格 + 全量功能清单
+│  ├─ 需求规格说明书-v1.1.md   1.1 增量规格 + 全量功能清单
+│  └─ 需求规格说明书-v1.2.md   1.2 主题色与标签规格
 ├─ archive/                发布归档（本地 `npm run archive` 生成，不入库）
 ├─ examples/               导出样例
 └─ CHANGELOG.md            版本记录
@@ -104,12 +107,14 @@ projects 1 ──── N tasks 1 ──── N task_comments      (外键级�
 
 | 表 | 字段 |
 | --- | --- |
-| `projects` | `id, name, description, status, due_date, progress_manual, sort_order, created_at, updated_at` |
-| `tasks` | `id, project_id, title, done, priority, due_date, note, sort_order, created_at, completed_at` |
+| `projects` | `id, name, description, status, due_date, progress_manual, color, sort_order, created_at, updated_at` |
+| `tasks` | `id, project_id, title, done, priority, due_date, note, color, icon, sort_order, created_at, completed_at` |
 | `task_comments` | `id, task_id, body, created_at` |
 
 - 状态取值：`todo` / `active` / `paused` / `done`
 - 优先级取值：`high` / `medium` / `low`
+- 颜色：`color` 为 `#RRGGBB`，为空表示跟随默认主题色 / 标签内置色
+- 标签：`icon` 取自 16 个内置 key（`flag`、`check`、`cross`…），为空表示无标签
 - 进度：`progress_manual` 为空时按事项自动计算，有值时以手动值为准
 - 日期统一 `YYYY-MM-DD` 字符串，避免时区偏移
 - 备份直接复制 `data/todo.db`（连同 `-wal`、`-shm` 一起更稳妥）
@@ -121,10 +126,10 @@ projects 1 ──── N tasks 1 ──── N task_comments      (外键级�
 | GET | `/api/state` | 全量数据：项目（含 `total/done/remaining/progress/auto_progress/progress_source`）+ 事项 + 进展 |
 | GET | `/api/health` | 健康检查，返回数据库路径 |
 | POST | `/api/projects` | 新建项目 |
-| PATCH | `/api/projects/:id` | 改名称 / 描述 / 状态 / 截止日期 / 手动进度（`progress_manual`，传 `null` 恢复自动） |
+| PATCH | `/api/projects/:id` | 改名称 / 描述 / 状态 / 截止日期 / 主题色（`color`） / 手动进度（`progress_manual`，传 `null` 恢复自动） |
 | DELETE | `/api/projects/:id` | 删除项目及其事项（进展一并级联删除） |
-| POST | `/api/projects/:id/tasks` | 在项目下新建事项 |
-| PATCH | `/api/tasks/:id` | 改标题 / 完成 / 优先级 / 截止日期 / 备注 / 所属项目 |
+| POST | `/api/projects/:id/tasks` | 在项目下新建事项（含 `icon`、`color`） |
+| PATCH | `/api/tasks/:id` | 改标题 / 完成 / 优先级 / 截止日期 / 备注 / 标签 / 颜色 / 所属项目 |
 | DELETE | `/api/tasks/:id` | 删除事项 |
 | POST | `/api/tasks/:id/comments` | 追加一条进展记录 |
 | DELETE | `/api/comments/:id` | 删除单条进展 |
@@ -157,6 +162,7 @@ npm run test:ui               # 另开一个终端
 
 - [需求规格说明书 v1.0](docs/需求规格说明书-v1.0.md)：1.0 冻结基线
 - [需求规格说明书 v1.1](docs/需求规格说明书-v1.1.md)：1.1 增量规格 + 全量功能清单
+- [需求规格说明书 v1.2](docs/需求规格说明书-v1.2.md)：1.2 项目主题色 + 事项标签/颜色
 - [更新日志](CHANGELOG.md)
 - 版本归档：本地执行 `npm run archive` 生成 `archive/MyTODO-v<版本>.zip`（构建产物，不入库）
 

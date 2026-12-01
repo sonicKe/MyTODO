@@ -30,6 +30,7 @@ const projects = [
     description: '品牌官网 2.0 上线：首页、产品页与文档中心。',
     status: 'active',
     due_date: day(21),
+    color: '#4F46E5',
     progress_manual: 60,
     auto_progress: 25,
     progress: 60,
@@ -46,6 +47,7 @@ const projects = [
     description: '每天 30 分钟，坚持三个月。',
     status: 'paused',
     due_date: day(60),
+    color: '#059669',
     progress_manual: null,
     auto_progress: 33,
     progress: 33,
@@ -62,6 +64,7 @@ const projects = [
     description: '本周会议结论与跟进项。',
     status: 'done',
     due_date: null,
+    color: null,
     progress_manual: null,
     auto_progress: 100,
     progress: 100,
@@ -75,15 +78,15 @@ const projects = [
 ];
 
 const tasks = [
-  { id: 1, project_id: 1, title: '确认首页视觉稿', done: 1, priority: 'high', due_date: day(-2), note: '已和设计确认第一版', sort_order: 1, created_at: iso(-12), completed_at: iso(-6, 16, 20) },
-  { id: 2, project_id: 1, title: '搭建组件库与设计令牌', done: 0, priority: 'high', due_date: day(5), note: '含暗色模式变量', sort_order: 2, created_at: iso(-11), completed_at: null },
-  { id: 3, project_id: 1, title: '产品页响应式适配', done: 0, priority: 'medium', due_date: day(12), note: '', sort_order: 3, created_at: iso(-10), completed_at: null },
-  { id: 4, project_id: 1, title: '准备上线检查清单', done: 0, priority: 'low', due_date: day(18), note: '', sort_order: 4, created_at: iso(-9), completed_at: null },
-  { id: 5, project_id: 2, title: '每天 30 分钟精听', done: 1, priority: 'medium', due_date: day(1), note: '', sort_order: 1, created_at: iso(-30), completed_at: iso(-4, 22, 0) },
-  { id: 6, project_id: 2, title: '整理 500 个高频词', done: 0, priority: 'medium', due_date: day(30), note: '', sort_order: 2, created_at: iso(-29), completed_at: null },
-  { id: 7, project_id: 2, title: '周末口语陪练', done: 0, priority: 'low', due_date: null, note: '', sort_order: 3, created_at: iso(-28), completed_at: null },
-  { id: 8, project_id: 3, title: '同步排期给测试同学', done: 1, priority: 'high', due_date: null, note: '', sort_order: 1, created_at: iso(-7), completed_at: iso(-6, 15, 0) },
-  { id: 9, project_id: 3, title: '更新接口文档', done: 1, priority: 'medium', due_date: null, note: '', sort_order: 2, created_at: iso(-7), completed_at: iso(-5, 17, 30) },
+  { id: 1, project_id: 1, title: '确认首页视觉稿', done: 1, priority: 'high', due_date: day(-2), note: '已和设计确认第一版', icon: 'check', color: '#059669', sort_order: 1, created_at: iso(-12), completed_at: iso(-6, 16, 20) },
+  { id: 2, project_id: 1, title: '搭建组件库与设计令牌', done: 0, priority: 'high', due_date: day(5), note: '含暗色模式变量', icon: 'flag', color: '#DC2626', sort_order: 2, created_at: iso(-11), completed_at: null },
+  { id: 3, project_id: 1, title: '产品页响应式适配', done: 0, priority: 'medium', due_date: day(12), note: '', icon: 'clock', color: '#0284C7', sort_order: 3, created_at: iso(-10), completed_at: null },
+  { id: 4, project_id: 1, title: '准备上线检查清单', done: 0, priority: 'low', due_date: day(18), note: '', icon: 'list', color: '#92400E', sort_order: 4, created_at: iso(-9), completed_at: null },
+  { id: 5, project_id: 2, title: '每天 30 分钟精听', done: 1, priority: 'medium', due_date: day(1), note: '', icon: 'bookmark', color: '#4F46E5', sort_order: 1, created_at: iso(-30), completed_at: iso(-4, 22, 0) },
+  { id: 6, project_id: 2, title: '整理 500 个高频词', done: 0, priority: 'medium', due_date: day(30), note: '', icon: 'target', color: '#DB2777', sort_order: 2, created_at: iso(-29), completed_at: null },
+  { id: 7, project_id: 2, title: '周末口语陪练', done: 0, priority: 'low', due_date: null, note: '', icon: 'heart', color: '#E11D48', sort_order: 3, created_at: iso(-28), completed_at: null },
+  { id: 8, project_id: 3, title: '同步排期给测试同学', done: 1, priority: 'high', due_date: null, note: '', icon: 'alert', color: '#EA580C', sort_order: 1, created_at: iso(-7), completed_at: iso(-6, 15, 0) },
+  { id: 9, project_id: 3, title: '更新接口文档', done: 1, priority: 'medium', due_date: null, note: '', icon: 'doc', color: '#2563EB', sort_order: 2, created_at: iso(-7), completed_at: iso(-5, 17, 30) },
 ];
 
 const comments = [

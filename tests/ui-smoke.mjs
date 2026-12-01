@@ -119,6 +119,7 @@ async function main() {
     const name = document.getElementById('p-name');
     name.value = ${JSON.stringify(projectName)};
     name.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#p-colors .swatch[data-hex="#0891B2"]').click();
     document.getElementById('project-form').requestSubmit();
     return true;
   })()`);
@@ -134,9 +135,18 @@ async function main() {
   const emptyHint = await waitFor(() => evaluate('document.querySelector("#content > .state h2")?.textContent || ""'));
   check('新项目显示空状态引导', emptyHint.includes('还没有事项'), emptyHint);
 
+  const themeColor = await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.project-item')].find((el) => el.querySelector('.project-name').textContent === ${JSON.stringify(projectName)});
+    return li ? li.style.getPropertyValue('--project-color').trim() : '';
+  })()`);
+  check('项目主题色应用到侧栏', themeColor === '#0891B2', themeColor);
+
   /* 3. 新增事项 */
   const taskTitle = `进度联调 ${Date.now()}`;
   await evaluate(`(() => {
+    const select = document.querySelector('.composer-meta select[aria-label="标签"]');
+    select.value = 'flag';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
     const input = document.querySelector('.composer-input');
     input.focus();
     input.value = ${JSON.stringify(taskTitle)};
@@ -151,6 +161,19 @@ async function main() {
     )
   );
   check('新增后输入框已清空', (await evaluate('document.querySelector(".composer-input").value === ""')) === true);
+
+  const tagColorStyle = await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    const chip = li ? li.querySelector('.task-tag') : null;
+    return chip ? chip.style.color : '';
+  })()`);
+  check('新建事项显示标签色块', /rgb\(220,\s*38,\s*38\)|#DC2626/i.test(tagColorStyle), tagColorStyle);
+
+  const dbTag = await evaluate(`fetch('/api/state').then((r) => r.json()).then((s) => {
+    const t = s.tasks.find((x) => x.title === ${JSON.stringify(taskTitle)});
+    return t ? { icon: t.icon, color: t.color } : null;
+  })`);
+  check('标签与颜色已落库', !!dbTag && dbTag.icon === 'flag' && dbTag.color === '#DC2626', JSON.stringify(dbTag));
 
   /* 4. 勾选完成 → 自动进度 100% */
   await evaluate(`(() => {
@@ -237,6 +260,40 @@ async function main() {
       const more = await evaluate('document.querySelector(".task-comment .comment-more")?.textContent || ""');
       return text.includes('第二条') && more === '+1' ? `${text} ${more}` : null;
     })
+  );
+
+  /* 5.5 标签切换 */
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    li.querySelector('.task-actions .icon-btn[title="编辑"]').click();
+    return true;
+  })()`);
+  await waitFor(() => evaluate('document.getElementById("task-dialog").open'));
+
+  const iconCells = await evaluate('document.querySelectorAll("#t-icons .tag-cell").length');
+  check('标签栅格为 16 个图形 + 无标签', iconCells === 17, String(iconCells));
+
+  await evaluate(`(() => {
+    document.querySelector('#t-icons .tag-cell[data-icon="star"]').click();
+    document.getElementById('task-form').requestSubmit();
+    return true;
+  })()`);
+
+  const iconSaved = await waitFor(async () => {
+    const state = await fetch('http://127.0.0.1:3100/api/state').then((r) => r.json());
+    const task = state.tasks.find((t) => t.title === taskTitle);
+    return task && task.icon === 'star' ? task : null;
+  });
+  check('对话框切换标签后落库', !!iconSaved);
+
+  check(
+    '列表标签色块同步更新',
+    (await waitFor(() =>
+      evaluate(`(() => {
+        const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+        return li && li.querySelector('.task-tag') ? 'yes' : '';
+      })()`)
+    )) === 'yes'
   );
 
   /* 6. 手动进度：设为 60% 再恢复自动 */

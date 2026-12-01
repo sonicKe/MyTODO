@@ -21,7 +21,7 @@
           </svg>
         </span>
         <div class="brand-text">
-          <h1>待办清单<span class="version">v1.1.1</span></h1>
+          <h1>待办清单<span class="version">v1.2.0</span></h1>
           <p id="date-line">加载中…</p>
         </div>
       </div>
@@ -96,6 +96,10 @@
             <input id="p-due" type="date" />
           </label>
         </div>
+        <div class="field">
+          <span class="field-label">背景主题色</span>
+          <div class="swatches" id="p-colors" role="group" aria-label="项目主题色"></div>
+        </div>
         <div class="dialog-actions">
           <button type="button" class="btn btn-ghost" data-close>取消</button>
           <button type="submit" class="btn btn-primary" id="p-submit">创建</button>
@@ -124,6 +128,14 @@
             <span class="field-label">截止日期</span>
             <input id="t-due" type="date" />
           </label>
+        </div>
+        <div class="field">
+          <span class="field-label">标签</span>
+          <div class="icon-grid" id="t-icons" role="group" aria-label="事项标签"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">颜色</span>
+          <div class="swatches" id="t-colors" role="group" aria-label="事项颜色"></div>
         </div>
         <label class="field">
           <span class="field-label">备注</span>

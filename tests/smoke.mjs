@@ -64,15 +64,28 @@ async function main() {
   check('POST /api/projects 创建成功', created.status === 201 && created.data.id > 0);
   const projectId = created.data.id;
 
+  /* 2.5 项目主题色 */
+  const colored = await call('PATCH', `/api/projects/${projectId}`, { color: '#0891B2' });
+  check('设置项目主题色', colored.status === 200 && colored.data.color === '#0891B2');
+
+  const badColor = await call('PATCH', `/api/projects/${projectId}`, { color: 'cyan' });
+  check('非法颜色返回 400', badColor.status === 400);
+
   /* 3. 新建事项 + 进度汇总 */
   const task1 = await call('POST', `/api/projects/${projectId}/tasks`, {
     title: '第一条测试事项',
     priority: 'high',
     due_date: '2030-01-01',
     note: '带备注',
+    icon: 'flag',
+    color: '#DC2626',
   });
   const task2 = await call('POST', `/api/projects/${projectId}/tasks`, { title: '第二条测试事项' });
   check('POST 事项创建成功', task1.status === 201 && task2.status === 201);
+  check('事项标签与颜色保存成功', task1.data.icon === 'flag' && task1.data.color === '#DC2626');
+
+  const badIcon = await call('POST', `/api/projects/${projectId}/tasks`, { title: 'x', icon: 'nope' });
+  check('非法标签返回 400', badIcon.status === 400);
 
   let state = await call('GET', '/api/state');
   let project = state.data.projects.find((p) => p.id === projectId);
@@ -192,8 +205,18 @@ async function main() {
   const headers = overview.getRow(1).values.slice(1);
   check(
     '项目总览表头正确',
-    headers.join('|') === '项目|状态|进度|进度来源|事项总数|已完成|未完成|截止日期|创建时间|描述',
+    headers.join('|') === '项目|状态|进度|进度来源|事项总数|已完成|未完成|截止日期|创建时间|描述|主题色',
     headers.join('|')
+  );
+
+  let overviewTestRow = null;
+  overview.eachRow((row, index) => {
+    if (index > 1 && row.getCell(1).value === '冒烟测试项目') overviewTestRow = row;
+  });
+  check(
+    '项目总览导出主题色',
+    !!overviewTestRow && overviewTestRow.getCell(11).value === '#0891B2',
+    overviewTestRow ? String(overviewTestRow.getCell(11).value) : '未找到行'
   );
 
   const names = [];
@@ -204,25 +227,33 @@ async function main() {
 
   const detailHeaders = detail.getRow(1).values.slice(1);
   check(
-    '事项明细表头包含最新进展与进展条数',
-    detailHeaders.join('|') === '项目|事项|状态|优先级|截止日期|备注|最新进展|进展条数|创建时间|完成时间',
+    '事项明细表头包含标签、颜色与进展列',
+    detailHeaders.join('|') ===
+      '项目|事项|状态|优先级|标签|颜色|截止日期|备注|最新进展|进展条数|创建时间|完成时间',
     detailHeaders.join('|')
   );
 
   const detailTitles = [];
   let editedRow = null;
+  let taggedRow = null;
   detail.eachRow((row, index) => {
     if (index === 1) return;
     detailTitles.push(row.getCell(2).value);
     if (row.getCell(2).value === '改过标题的事项') editedRow = row;
+    if (row.getCell(2).value === '第一条测试事项') taggedRow = row;
   });
   check('事项明细包含中文事项标题', detailTitles.includes('改过标题的事项'));
   check(
+    '事项明细导出标签与颜色',
+    !!taggedRow && taggedRow.getCell(5).value === '旗子' && taggedRow.getCell(6).value === '#DC2626',
+    taggedRow ? `${taggedRow.getCell(5).value} / ${taggedRow.getCell(6).value}` : '未找到该行'
+  );
+  check(
     '事项明细导出最新进展与条数',
     !!editedRow &&
-      String(editedRow.getCell(7).value).includes('第二条进展') &&
-      editedRow.getCell(8).value === 1,
-    editedRow ? `latest=${editedRow.getCell(7).value} count=${editedRow.getCell(8).value}` : '未找到该行'
+      String(editedRow.getCell(9).value).includes('第二条进展') &&
+      editedRow.getCell(10).value === 1,
+    editedRow ? `latest=${editedRow.getCell(9).value} count=${editedRow.getCell(10).value}` : '未找到该行'
   );
 
   const statusValues = new Set();

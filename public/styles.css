@@ -1490,3 +1490,155 @@ textarea {
   opacity: 0.65;
   flex: none;
 }
+
+/* =========================================================
+   v1.2：项目主题色 / 事项颜色与标签
+   ========================================================= */
+
+/* 项目卡片左侧色条 + 选中态着色 */
+.project-item {
+  position: relative;
+  padding-left: 15px;
+}
+
+.project-item::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--project-color, transparent);
+}
+
+.project-item.is-selected {
+  background: color-mix(in srgb, var(--project-color, var(--accent)) 13%, transparent);
+  border-color: color-mix(in srgb, var(--project-color, var(--accent)) 30%, transparent);
+}
+
+/* 内容区顶部主题色条 + 进度条取色 */
+.content {
+  position: relative;
+  overflow: hidden;
+}
+
+.content::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--project-color, var(--accent));
+  opacity: 0.95;
+}
+
+.content .progress-fill {
+  background: linear-gradient(
+    90deg,
+    var(--project-color, var(--accent)),
+    color-mix(in srgb, var(--project-color, var(--accent)) 58%, #ffffff)
+  );
+}
+
+/* 取色器 */
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.swatch:hover {
+  transform: scale(1.08);
+}
+
+.swatch.is-active {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+
+.swatch-none {
+  background: var(--surface-2);
+  position: relative;
+}
+
+.swatch-none::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 3px;
+  border: 1px dashed var(--border-strong);
+}
+
+/* 标签图标栅格 */
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 6px;
+}
+
+.tag-cell {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.tag-cell:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.tag-cell.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tag-none {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* 事项行内的标签色块 */
+.task-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.task-tag {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .icon-grid {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}
+
+.task-head .task-title {
+  flex: 1;
+  min-width: 0;
+}
