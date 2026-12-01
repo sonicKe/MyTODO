@@ -1,0 +1,255 @@
+/**
+ * 端到端冒烟测试：覆盖项目/事项 CRUD、状态流转、进度汇总、Excel 导出回读、参数校验。
+ * 运行前需先启动服务：npm start；然后 npm test
+ */
+import ExcelJS from 'exceljs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3100';
+const OUT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
+
+let passed = 0;
+let failed = 0;
+
+function check(name, condition, detail = '') {
+  if (condition) {
+    passed += 1;
+    console.log(`  ✓ ${name}`);
+  } else {
+    failed += 1;
+    console.error(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+async function call(method, pathname, body) {
+  const res = await fetch(`${BASE}${pathname}`, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  return { status: res.status, data, headers: res.headers };
+}
+
+async function main() {
+  console.log(`\n冒烟测试 → ${BASE}\n`);
+
+  /* 1. 基础接口 */
+  const health = await call('GET', '/api/health');
+  check('GET /api/health 返回 200', health.status === 200 && health.data.ok === true);
+
+  const index = await fetch(`${BASE}/`);
+  check('GET / 返回 HTML 页面', index.status === 200 && (await index.text()).includes('待办清单'));
+
+  const initial = await call('GET', '/api/state');
+  check('GET /api/state 返回项目与事项', Array.isArray(initial.data.projects) && Array.isArray(initial.data.tasks));
+
+  /* 2. 新建项目 */
+  const created = await call('POST', '/api/projects', {
+    name: '冒烟测试项目',
+    description: '自动化测试创建，结束时会删除',
+    status: 'active',
+    due_date: '2030-01-01',
+  });
+  check('POST /api/projects 创建成功', created.status === 201 && created.data.id > 0);
+  const projectId = created.data.id;
+
+  /* 3. 新建事项 + 进度汇总 */
+  const task1 = await call('POST', `/api/projects/${projectId}/tasks`, {
+    title: '第一条测试事项',
+    priority: 'high',
+    due_date: '2030-01-01',
+    note: '带备注',
+  });
+  const task2 = await call('POST', `/api/projects/${projectId}/tasks`, { title: '第二条测试事项' });
+  check('POST 事项创建成功', task1.status === 201 && task2.status === 201);
+
+  let state = await call('GET', '/api/state');
+  let project = state.data.projects.find((p) => p.id === projectId);
+  check('新项目事项统计正确', project.total === 2 && project.done === 0 && project.progress === 0);
+
+  /* 4. 勾选完成 → 进度 50% */
+  const done = await call('PATCH', `/api/tasks/${task1.data.id}`, { done: true });
+  check('PATCH 事项标记完成', done.status === 200 && done.data.done === 1 && !!done.data.completed_at);
+
+  state = await call('GET', '/api/state');
+  project = state.data.projects.find((p) => p.id === projectId);
+  check('完成 1/2 后进度为 50%', project.progress === 50 && project.done === 1 && project.remaining === 1);
+
+  /* 5. 修改事项字段 */
+  const edited = await call('PATCH', `/api/tasks/${task2.data.id}`, {
+    title: '改过标题的事项',
+    priority: 'low',
+    note: '改过备注',
+  });
+  check(
+    'PATCH 事项字段更新',
+    edited.data.title === '改过标题的事项' && edited.data.priority === 'low' && edited.data.note === '改过备注'
+  );
+
+  /* 6. 项目状态流转 */
+  const paused = await call('PATCH', `/api/projects/${projectId}`, { status: 'paused' });
+  check('PATCH 项目状态为已搁置', paused.data.status === 'paused');
+
+  const completed = await call('POST', `/api/projects/${projectId}/complete`);
+  check('POST 项目全部完成 → 状态 done', completed.status === 200 && completed.data.status === 'done');
+
+  state = await call('GET', '/api/state');
+  project = state.data.projects.find((p) => p.id === projectId);
+  check('全部完成后进度 100%', project.progress === 100 && project.done === 2);
+
+  const reopened = await call('POST', `/api/projects/${projectId}/reopen`);
+  check('POST 重新开始 → 状态 active', reopened.data.status === 'active');
+
+  /* 6.5 手动进度：优先于自动计算，可恢复 */
+  const manual = await call('PATCH', `/api/projects/${projectId}`, { progress_manual: 70 });
+  check('设置手动进度 70%', manual.status === 200 && manual.data.progress_manual === 70);
+
+  state = await call('GET', '/api/state');
+  project = state.data.projects.find((p) => p.id === projectId);
+  check(
+    '手动进度生效并标注来源',
+    project.progress === 70 && project.progress_source === 'manual' && project.auto_progress === 100,
+    `progress=${project.progress} source=${project.progress_source} auto=${project.auto_progress}`
+  );
+
+  const backAuto = await call('PATCH', `/api/projects/${projectId}`, { progress_manual: null });
+  check('恢复自动进度（null）', backAuto.status === 200 && backAuto.data.progress_manual === null);
+
+  state = await call('GET', '/api/state');
+  project = state.data.projects.find((p) => p.id === projectId);
+  check('恢复后按事项计算为 100%', project.progress === 100 && project.progress_source === 'auto');
+
+  const badProgress = await call('PATCH', `/api/projects/${projectId}`, { progress_manual: 120 });
+  check('超出 0–100 的进度返回 400', badProgress.status === 400);
+
+  /* 6.6 进展记录：多次追加、最新在前、可单条删除 */
+  const c1 = await call('POST', `/api/tasks/${task2.data.id}/comments`, { body: '第一条进展：跑通主流程' });
+  const c2 = await call('POST', `/api/tasks/${task2.data.id}/comments`, { body: '第二条进展：补充边界用例' });
+  check('追加两条进展', c1.status === 201 && c2.status === 201 && c2.data.id > c1.data.id);
+
+  state = await call('GET', '/api/state');
+  let mine = state.data.comments.filter((c) => c.task_id === task2.data.id);
+  check(
+    '进展累计保存且最新在前',
+    mine.length === 2 && mine[0].body.includes('第二条') && mine[1].body.includes('第一条')
+  );
+
+  const emptyComment = await call('POST', `/api/tasks/${task2.data.id}/comments`, { body: '   ' });
+  check('空进展内容返回 400', emptyComment.status === 400);
+
+  const ghostComment = await call('POST', '/api/tasks/999999/comments', { body: 'x' });
+  check('给不存在的事项加进展返回 404', ghostComment.status === 404);
+
+  const delComment = await call('DELETE', `/api/comments/${c1.data.id}`);
+  check('删除单条进展', delComment.status === 200);
+
+  state = await call('GET', '/api/state');
+  mine = state.data.comments.filter((c) => c.task_id === task2.data.id);
+  check('删除后只剩一条', mine.length === 1 && mine[0].body.includes('第二条'));
+
+  /* 7. 参数校验 */
+  const badName = await call('POST', '/api/projects', { name: '   ' });
+  check('空项目名返回 400', badName.status === 400);
+  const badDate = await call('POST', `/api/projects/${projectId}/tasks`, { title: 'x', due_date: '2030/1/1' });
+  check('非法日期返回 400', badDate.status === 400);
+  const badStatus = await call('PATCH', `/api/projects/${projectId}`, { status: 'unknown' });
+  check('非法状态返回 400', badStatus.status === 400);
+  const missing = await call('PATCH', '/api/tasks/999999', { done: true });
+  check('不存在的事项返回 404', missing.status === 404);
+
+  /* 8. Excel 导出并回读校验（此时事项仍在，用于校验中文内容） */
+  const exportRes = await fetch(`${BASE}/api/export.xlsx`);
+  const buffer = Buffer.from(await exportRes.arrayBuffer());
+  check(
+    '导出响应为 xlsx 类型',
+    exportRes.status === 200 &&
+      exportRes.headers.get('content-type').includes('spreadsheetml') &&
+      (exportRes.headers.get('content-disposition') || '').includes("filename*=UTF-8''")
+  );
+  check('导出文件是合法 zip（PK 开头）', buffer[0] === 0x50 && buffer[1] === 0x4b);
+
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const outFile = path.join(OUT_DIR, 'smoke-export.xlsx');
+  fs.writeFileSync(outFile, buffer);
+
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile(outFile);
+  const overview = wb.getWorksheet('项目总览');
+  const detail = wb.getWorksheet('事项明细');
+  check('工作簿包含「项目总览」与「事项明细」', !!overview && !!detail);
+
+  const headers = overview.getRow(1).values.slice(1);
+  check(
+    '项目总览表头正确',
+    headers.join('|') === '项目|状态|进度|进度来源|事项总数|已完成|未完成|截止日期|创建时间|描述',
+    headers.join('|')
+  );
+
+  const names = [];
+  overview.eachRow((row, index) => {
+    if (index > 1) names.push(row.getCell(1).value);
+  });
+  check('项目总览包含测试项目', names.includes('冒烟测试项目'), names.join(','));
+
+  const detailHeaders = detail.getRow(1).values.slice(1);
+  check(
+    '事项明细表头包含最新进展与进展条数',
+    detailHeaders.join('|') === '项目|事项|状态|优先级|截止日期|备注|最新进展|进展条数|创建时间|完成时间',
+    detailHeaders.join('|')
+  );
+
+  const detailTitles = [];
+  let editedRow = null;
+  detail.eachRow((row, index) => {
+    if (index === 1) return;
+    detailTitles.push(row.getCell(2).value);
+    if (row.getCell(2).value === '改过标题的事项') editedRow = row;
+  });
+  check('事项明细包含中文事项标题', detailTitles.includes('改过标题的事项'));
+  check(
+    '事项明细导出最新进展与条数',
+    !!editedRow &&
+      String(editedRow.getCell(7).value).includes('第二条进展') &&
+      editedRow.getCell(8).value === 1,
+    editedRow ? `latest=${editedRow.getCell(7).value} count=${editedRow.getCell(8).value}` : '未找到该行'
+  );
+
+  const statusValues = new Set();
+  detail.eachRow((row, index) => {
+    if (index > 1) statusValues.add(row.getCell(3).value);
+  });
+  check('事项明细状态列取值为 已完成/未完成', [...statusValues].every((v) => ['已完成', '未完成'].includes(v)));
+  console.log(`  导出文件：${outFile}（${(buffer.length / 1024).toFixed(1)} KB）`);
+
+  /* 9. 清除已完成 */
+  const cleared = await call('POST', `/api/projects/${projectId}/clear-completed`);
+  check('清除已完成事项', cleared.status === 200 && cleared.data.removed === 2);
+
+  /* 10. 清理 */
+  const del = await call('DELETE', `/api/projects/${projectId}`);
+  check('DELETE 项目成功', del.status === 200);
+
+  state = await call('GET', '/api/state');
+  check('删除后项目与事项都已移除', !state.data.projects.some((p) => p.id === projectId));
+  check('删除后无残留事项', !state.data.tasks.some((t) => t.project_id === projectId));
+
+  /* 总结 */
+  console.log(`\n通过 ${passed} 项，失败 ${failed} 项\n`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error('\n测试执行出错：', err);
+  process.exit(1);
+});

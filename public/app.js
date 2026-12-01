@@ -1,0 +1,1173 @@
+/* =========================================================
+   待办清单 · 前端逻辑
+   两级结构：项目（projects）→ 事项（tasks）
+   所有写操作立即落库，前端只负责渲染与反馈。
+   ========================================================= */
+
+const STATUS_META = {
+  todo: { label: '未开始', className: 'is-todo' },
+  active: { label: '进行中', className: 'is-active' },
+  paused: { label: '已搁置', className: 'is-paused' },
+  done: { label: '已完成', className: 'is-done' },
+};
+
+const PRIORITY_META = {
+  high: { label: '高', className: 'p-high' },
+  medium: { label: '中', className: 'p-medium' },
+  low: { label: '低', className: 'p-low' },
+};
+
+const ICON = {
+  edit: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18 10a2.83 2.83 0 0 0-4-4L4 16v4Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V4.8h5V7"/><path d="M6.5 7l.9 13h9.2l.9-13"/></svg>',
+  inbox: '<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v9l-3.5 4h-9L4 15V6Z"/><path d="M4 13h4l1.2 2h5.6L16 13h4"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8A1.5 1.5 0 0 1 20.5 10v7A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17V7.5Z"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 8v5"/><circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8.2"/></svg>',
+};
+
+const FILTERS = [
+  ['all', '全部'],
+  ['active', '进行中'],
+  ['done', '已完成'],
+];
+
+const state = {
+  projects: [],
+  tasks: [],
+  comments: [],
+  selectedId: readNumber(storageGet('todo.selectedProject')),
+  filter: 'all',
+  query: '',
+  connection: 'loading', // loading | ok | error
+  shellFor: null,
+};
+
+const el = {
+  dateLine: document.getElementById('date-line'),
+  search: document.getElementById('search'),
+  exportBtn: document.getElementById('export-btn'),
+  newProjectBtn: document.getElementById('new-project-btn'),
+  projectList: document.getElementById('project-list'),
+  projectCount: document.getElementById('project-count'),
+  sidebarEmpty: document.getElementById('sidebar-empty'),
+  saveState: document.getElementById('save-state'),
+  saveText: document.getElementById('save-text'),
+  content: document.getElementById('content'),
+  toast: document.getElementById('toast'),
+  projectDialog: document.getElementById('project-dialog'),
+  projectForm: document.getElementById('project-form'),
+  projectDialogTitle: document.getElementById('project-dialog-title'),
+  pName: document.getElementById('p-name'),
+  pDesc: document.getElementById('p-desc'),
+  pStatus: document.getElementById('p-status'),
+  pDue: document.getElementById('p-due'),
+  pSubmit: document.getElementById('p-submit'),
+  taskDialog: document.getElementById('task-dialog'),
+  taskForm: document.getElementById('task-form'),
+  tTitle: document.getElementById('t-title'),
+  tPriority: document.getElementById('t-priority'),
+  tDue: document.getElementById('t-due'),
+  tNote: document.getElementById('t-note'),
+  tCommentList: document.getElementById('t-comment-list'),
+  tCommentCount: document.getElementById('t-comment-count'),
+  tCommentInput: document.getElementById('t-comment-input'),
+  tCommentAdd: document.getElementById('t-comment-add'),
+  progressDialog: document.getElementById('progress-dialog'),
+  progressForm: document.getElementById('progress-form'),
+  progressHint: document.getElementById('progress-hint'),
+  progressRange: document.getElementById('progress-range'),
+  progressNumber: document.getElementById('progress-number'),
+  progressPresets: document.getElementById('progress-presets'),
+  progressAuto: document.getElementById('progress-auto'),
+};
+
+/** 内容区内部元素引用（随项目切换重建） */
+let ui = {};
+let editingProjectId = null;
+let editingTaskId = null;
+
+/* ---------------- 小工具 ---------------- */
+
+function storageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* 忽略隐私模式下的写入失败 */
+  }
+}
+
+function readNumber(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function dateFromISO(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function daysDiff(iso) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((dateFromISO(iso) - today) / 86400000);
+}
+
+function dueLabel(iso) {
+  const n = daysDiff(iso);
+  if (n === 0) return '今天';
+  if (n === 1) return '明天';
+  if (n === -1) return '昨天';
+  if (n < 0) return `逾期 ${-n} 天`;
+  if (n < 7) return `${n} 天后`;
+  const d = dateFromISO(iso);
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+}
+
+function dueClass(iso, done) {
+  if (!iso || done) return '';
+  const n = daysDiff(iso);
+  if (n < 0) return 'is-overdue';
+  if (n === 0) return 'is-today';
+  return '';
+}
+
+function fmtTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function clockNow() {
+  const d = new Date();
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** 极简元素构造器 */
+function h(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'html') node.innerHTML = value;
+    else if (key === 'dataset') Object.assign(node.dataset, value);
+    else if (key.startsWith('on') && typeof value === 'function') {
+      node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else node.setAttribute(key, value === true ? '' : String(value));
+  }
+  for (const child of children.flat(2)) {
+    if (child == null || child === false) continue;
+    node.append(child.nodeType ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function svgIcon(name) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = ICON[name].trim();
+  return tpl.content.firstElementChild;
+}
+
+function debounce(fn, wait) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+}
+
+/* ---------------- 与后端通信 ---------------- */
+
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!res.ok) {
+    throw new Error((data && data.error) || `请求失败（${res.status}）`);
+  }
+  return data;
+}
+
+function setBusy(busy) {
+  el.saveState.classList.toggle('is-saving', busy);
+  el.saveState.classList.remove('is-error');
+  if (busy) el.saveText.textContent = '保存中…';
+}
+
+function markSaved() {
+  el.saveState.classList.remove('is-saving', 'is-error');
+  el.saveText.textContent = `已自动保存 · ${clockNow()}`;
+}
+
+function markFailed() {
+  el.saveState.classList.remove('is-saving');
+  el.saveState.classList.add('is-error');
+  el.saveText.textContent = '保存失败，请重试';
+}
+
+let toastTimer = null;
+function toast(message, type = 'ok') {
+  el.toast.textContent = message;
+  el.toast.className = `toast is-visible${type === 'error' ? ' is-error' : ''}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.toast.className = 'toast';
+  }, 2800);
+}
+
+/* ---------------- 数据流 ---------------- */
+
+async function refresh() {
+  try {
+    const data = await api('/api/state');
+    state.projects = data.projects;
+    state.tasks = data.tasks;
+    state.comments = data.comments || [];
+    state.connection = 'ok';
+
+    if (!state.projects.some((p) => p.id === state.selectedId)) {
+      state.selectedId = state.projects.length ? state.projects[0].id : null;
+      state.shellFor = null;
+    }
+    storageSet('todo.selectedProject', String(state.selectedId ?? ''));
+
+    render();
+    markSaved();
+    return true;
+  } catch (err) {
+    state.connection = 'error';
+    markFailed();
+    renderError(err);
+    return false;
+  }
+}
+
+async function mutate(action, successMessage) {
+  setBusy(true);
+  try {
+    await action();
+    const ok = await refresh();
+    if (ok && successMessage) toast(successMessage);
+  } catch (err) {
+    toast(err.message || '操作失败', 'error');
+    markFailed();
+  } finally {
+    el.saveState.classList.remove('is-saving');
+  }
+}
+
+function currentProject() {
+  return state.projects.find((p) => p.id === state.selectedId) || null;
+}
+
+function projectTasks(projectId) {
+  return state.tasks.filter((t) => t.project_id === projectId);
+}
+
+/** 某事项的进展记录，最新的在前（后端已按 id 倒序返回） */
+function taskComments(taskId) {
+  return state.comments.filter((c) => c.task_id === taskId);
+}
+
+/* ---------------- 渲染 ---------------- */
+
+function render() {
+  renderDateLine();
+  renderSidebar();
+  renderContent();
+}
+
+function renderDateLine() {
+  const fmt = new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  });
+  const undone = state.tasks.filter((t) => !t.done).length;
+  el.dateLine.textContent = `${fmt.format(new Date())} · ${state.projects.length} 个项目 · ${undone} 项待完成`;
+}
+
+function renderSidebar() {
+  const q = state.query.trim().toLowerCase();
+  const projects = !q
+    ? state.projects
+    : state.projects.filter((project) => {
+        const haystack = `${project.name} ${project.description || ''}`.toLowerCase();
+        if (haystack.includes(q)) return true;
+        return projectTasks(project.id).some((t) =>
+          `${t.title} ${t.note || ''}`.toLowerCase().includes(q)
+        );
+      });
+
+  el.projectCount.textContent = String(state.projects.length);
+  el.projectList.replaceChildren(...projects.map(projectItem));
+  el.sidebarEmpty.hidden = projects.length > 0 || state.projects.length === 0;
+}
+
+function projectItem(project) {
+  const meta = STATUS_META[project.status] || STATUS_META.active;
+  const overdue = dueClass(project.due_date, project.status === 'done');
+
+  const li = h(
+    'li',
+    {
+      class: `project-item${project.id === state.selectedId ? ' is-selected' : ''}`,
+      role: 'button',
+      tabindex: '0',
+      'aria-selected': String(project.id === state.selectedId),
+      dataset: { id: project.id },
+    },
+    h(
+      'div',
+      { class: 'project-row' },
+      h('span', { class: `status-dot ${meta.className}` }),
+      h('span', { class: 'project-name', text: project.name }),
+      h('span', { class: 'project-frac', text: `${project.done}/${project.total}` })
+    ),
+    h('div', { class: 'mini-progress' }, h('i', { style: `width:${project.progress}%` })),
+    h(
+      'div',
+      { class: 'project-sub' },
+      h('span', { class: 'project-status', text: meta.label }),
+      project.due_date
+        ? h('span', {
+            class: `project-due ${overdue}`,
+            text: dueClass(project.due_date, project.status === 'done') ? dueLabel(project.due_date) : '',
+          })
+        : h('span')
+    )
+  );
+
+  li.addEventListener('click', () => selectProject(project.id));
+  li.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      selectProject(project.id);
+    }
+  });
+  return li;
+}
+
+function selectProject(id) {
+  if (state.selectedId === id) return;
+  state.selectedId = id;
+  state.shellFor = null;
+  storageSet('todo.selectedProject', String(id));
+  render();
+}
+
+function renderContent() {
+  if (state.connection === 'error') return;
+
+  if (!state.projects.length) {
+    renderNoProjects();
+    return;
+  }
+
+  const project = currentProject();
+  if (!project) {
+    renderNoSelection();
+    return;
+  }
+
+  if (state.shellFor !== project.id) buildShell(project);
+  updateHeader(project);
+  updateTasks(project);
+}
+
+function renderNoProjects() {
+  state.shellFor = null;
+  el.content.replaceChildren(
+    h(
+      'div',
+      { class: 'state' },
+      h('div', { class: 'state-icon' }, svgIcon('folder')),
+      h('h2', { text: '还没有项目' }),
+      h('p', { text: '先创建一个项目，再往里添加具体事项。项目与事项构成两级结构，进度会自动汇总。' }),
+      h('button', {
+        class: 'btn btn-primary',
+        type: 'button',
+        text: '新建项目',
+        onClick: () => openProjectDialog(null),
+      })
+    )
+  );
+}
+
+function renderNoSelection() {
+  state.shellFor = null;
+  el.content.replaceChildren(
+    h(
+      'div',
+      { class: 'state' },
+      h('div', { class: 'state-icon' }, svgIcon('folder')),
+      h('h2', { text: '选择一个项目' }),
+      h('p', { text: '从左侧项目列表里选一个项目，查看它的事项。' })
+    )
+  );
+}
+
+function renderError(err) {
+  state.shellFor = null;
+  el.content.replaceChildren(
+    h(
+      'div',
+      { class: 'state' },
+      h('div', { class: 'state-icon' }, svgIcon('alert')),
+      h('h2', { text: '无法连接到服务' }),
+      h('p', { text: `${err.message || '请求失败'}。请确认后端已启动（npm start）。` }),
+      h('button', { class: 'btn btn-primary', type: 'button', text: '重试', onClick: () => refresh() })
+    )
+  );
+}
+
+/* ---------------- 内容区骨架（项目切换时重建） ---------------- */
+
+function buildShell(project) {
+  ui = {};
+
+  /* --- 项目头部 --- */
+  ui.name = h('h2');
+  ui.pill = h('span', { class: 'status-pill' });
+  ui.desc = h('p', { class: 'ph-desc' });
+  ui.dueItem = h('span', { class: 'meta-item' });
+  ui.updatedItem = h('span', { class: 'meta-item' });
+  ui.bar = h('div', { class: 'progress-fill' });
+  ui.percent = h('strong', { text: '0%' });
+  ui.manualChip = h('span', { class: 'chip-manual', text: '手动', hidden: true });
+  ui.adjustBtn = h('button', {
+    class: 'link-btn link-tiny',
+    type: 'button',
+    text: '调整',
+    title: '调整项目进度',
+  });
+  ui.adjustBtn.addEventListener('click', openProgressDialog);
+  ui.countText = h('span');
+
+  ui.statusSelect = h('select', { class: 'status-select', 'aria-label': '项目状态' });
+  for (const [value, meta] of Object.entries(STATUS_META)) {
+    ui.statusSelect.append(h('option', { value, text: meta.label }));
+  }
+  ui.statusSelect.addEventListener('change', () => changeProjectStatus(ui.statusSelect.value));
+
+  ui.editBtn = h('button', { class: 'btn btn-ghost', type: 'button', text: '编辑', onClick: () => openProjectDialog(project.id) });
+  ui.completeBtn = h('button', { class: 'btn btn-ghost', type: 'button', text: '全部完成', onClick: toggleProjectDone });
+  ui.deleteBtn = h('button', { class: 'btn btn-danger-ghost', type: 'button', text: '删除', onClick: removeProject });
+
+  const header = h(
+    'header',
+    { class: 'project-header' },
+    h(
+      'div',
+      { class: 'ph-left' },
+      h('div', { class: 'ph-title-row' }, ui.name, ui.pill),
+      ui.desc,
+      h('div', { class: 'ph-meta' }, ui.dueItem, ui.updatedItem)
+    ),
+    h(
+      'div',
+      { class: 'ph-right' },
+      h(
+        'div',
+        { class: 'ph-progress' },
+        h('div', { class: 'progress-track' }, ui.bar),
+        h(
+          'div',
+          { class: 'progress-meta' },
+          h('span', { class: 'progress-value' }, ui.percent, ui.manualChip, ui.adjustBtn),
+          ui.countText
+        )
+      ),
+      h('div', { class: 'ph-actions' }, ui.statusSelect, ui.editBtn, ui.completeBtn, ui.deleteBtn)
+    )
+  );
+
+  /* --- 添加事项 --- */
+  ui.taskInput = h('input', {
+    class: 'composer-input',
+    type: 'text',
+    maxlength: '200',
+    placeholder: '添加事项，回车保存…',
+    'aria-label': '添加事项',
+    autocomplete: 'off',
+  });
+  ui.taskPriority = h('select', { 'aria-label': '优先级' });
+  for (const [value, meta] of Object.entries(PRIORITY_META)) {
+    ui.taskPriority.append(h('option', { value, text: `${meta.label}优先级` }));
+  }
+  ui.taskPriority.value = 'medium';
+  ui.taskDue = h('input', { type: 'date', 'aria-label': '截止日期' });
+  ui.taskNote = h('input', {
+    type: 'text',
+    maxlength: '1000',
+    class: 'composer-note',
+    placeholder: '备注（可选）',
+    'aria-label': '备注',
+  });
+
+  const addBtn = h('button', { class: 'btn btn-primary', type: 'button', text: '添加', onClick: addTask });
+  ui.taskInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addTask();
+    }
+  });
+
+  const composer = h(
+    'section',
+    { class: 'composer', 'aria-label': '添加事项' },
+    h('div', { class: 'composer-main' }, ui.taskInput, addBtn),
+    h('div', { class: 'composer-meta' }, ui.taskPriority, ui.taskDue, ui.taskNote)
+  );
+
+  /* --- 筛选 --- */
+  ui.filterButtons = {};
+  const filtersEl = h('div', { class: 'filters', role: 'group', 'aria-label': '筛选事项' });
+  for (const [key, label] of FILTERS) {
+    const count = h('span', { text: '0' });
+    const btn = h('button', { class: 'filter-btn', type: 'button' }, label, count);
+    btn.addEventListener('click', () => {
+      state.filter = key;
+      const project2 = currentProject();
+      if (project2) updateTasks(project2);
+    });
+    ui.filterButtons[key] = { btn, count };
+    filtersEl.append(btn);
+  }
+
+  ui.clearDone = h('button', {
+    class: 'link-btn',
+    type: 'button',
+    text: '清除已完成',
+    onClick: clearCompleted,
+  });
+
+  const listHead = h('div', { class: 'list-head' }, filtersEl, ui.clearDone);
+
+  /* --- 列表与空状态 --- */
+  ui.list = h('ul', { class: 'task-list' });
+  ui.empty = h('div', { class: 'state', hidden: true });
+  ui.emptyIcon = h('div', { class: 'state-icon' });
+  ui.emptyTitle = h('h2');
+  ui.emptyDesc = h('p');
+  ui.empty.append(ui.emptyIcon, ui.emptyTitle, ui.emptyDesc);
+
+  el.content.replaceChildren(header, composer, listHead, ui.list, ui.empty);
+  state.shellFor = project.id;
+}
+
+/* ---------------- 项目头部更新 ---------------- */
+
+function updateHeader(project) {
+  const meta = STATUS_META[project.status] || STATUS_META.active;
+
+  ui.name.textContent = project.name;
+  ui.pill.textContent = meta.label;
+  ui.pill.className = `status-pill ${meta.className === 'is-todo' ? '' : meta.className}`;
+  ui.desc.textContent = project.description || '';
+  ui.desc.hidden = !project.description;
+
+  if (project.due_date) {
+    const cls = dueClass(project.due_date, project.status === 'done');
+    ui.dueItem.textContent = `截止 ${project.due_date} · ${dueLabel(project.due_date)}`;
+    ui.dueItem.className = `meta-item ${cls}`;
+    ui.dueItem.hidden = false;
+  } else {
+    ui.dueItem.hidden = true;
+  }
+
+  ui.updatedItem.textContent = `更新于 ${fmtTime(project.updated_at)}`;
+  ui.bar.style.width = `${project.progress}%`;
+  ui.percent.textContent = `${project.progress}%`;
+  ui.manualChip.hidden = project.progress_source !== 'manual';
+  ui.countText.textContent =
+    project.progress_source === 'manual'
+      ? `${project.done}/${project.total} 项完成 · 自动 ${project.auto_progress}%`
+      : `${project.done}/${project.total} 项完成`;
+
+  if (ui.statusSelect.value !== project.status) ui.statusSelect.value = project.status;
+  ui.completeBtn.textContent = project.status === 'done' ? '重新开始' : '全部完成';
+}
+
+/* ---------------- 事项列表更新 ---------------- */
+
+function updateTasks(project) {
+  const tasks = projectTasks(project.id);
+  const counts = {
+    all: tasks.length,
+    active: tasks.filter((t) => !t.done).length,
+    done: tasks.filter((t) => t.done).length,
+  };
+
+  for (const [key, refs] of Object.entries(ui.filterButtons)) {
+    refs.btn.classList.toggle('is-active', state.filter === key);
+    refs.count.textContent = String(counts[key]);
+  }
+  ui.clearDone.hidden = counts.done === 0;
+
+  const q = state.query.trim().toLowerCase();
+  let visible = tasks.filter((task) => {
+    if (state.filter === 'active' && task.done) return false;
+    if (state.filter === 'done' && !task.done) return false;
+    if (q && !`${task.title} ${task.note || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  visible.sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order || a.id - b.id);
+
+  ui.list.replaceChildren(...visible.map(taskItem));
+  ui.list.hidden = visible.length === 0;
+
+  if (visible.length === 0) {
+    ui.empty.hidden = false;
+    ui.emptyIcon.replaceChildren(svgIcon('inbox'));
+    if (tasks.length === 0) {
+      ui.emptyTitle.textContent = '这个项目还没有事项';
+      ui.emptyDesc.textContent = '在上方输入框写下第一条事项，回车即可保存。';
+    } else if (q) {
+      ui.emptyTitle.textContent = '没有匹配的事项';
+      ui.emptyDesc.textContent = `当前项目里没有包含「${state.query.trim()}」的事项，可以切换项目继续查找。`;
+    } else if (state.filter === 'done') {
+      ui.emptyTitle.textContent = '还没有已完成的事项';
+      ui.emptyDesc.textContent = '勾选事项左侧的圆圈后，它会出现在这里。';
+    } else if (state.filter === 'active') {
+      ui.emptyTitle.textContent = '全部完成了';
+      ui.emptyDesc.textContent = '这个项目里没有未完成的事项，可以放心推进下一步。';
+    }
+  } else {
+    ui.empty.hidden = true;
+  }
+}
+
+function taskItem(task) {
+  const overdue = dueClass(task.due_date, task.done);
+  const meta = PRIORITY_META[task.priority] || PRIORITY_META.medium;
+
+  const checkbox = h('input', { class: 'task-check', type: 'checkbox', 'aria-label': `标记「${task.title}」完成` });
+  checkbox.checked = task.done;
+  checkbox.addEventListener('change', () => toggleTask(task.id, checkbox.checked));
+
+  const chips = h('div', { class: 'task-meta' }, h('span', { class: `chip chip-priority ${meta.className}`, text: meta.label }));
+  if (task.due_date) {
+    chips.append(h('span', { class: `chip chip-due ${overdue}`, text: dueLabel(task.due_date) }));
+  }
+  if (task.note) {
+    chips.append(h('span', { class: 'chip chip-note', text: '备注' }));
+  }
+
+  const main = h(
+    'div',
+    { class: 'task-main' },
+    h('div', { class: 'task-title', text: task.title, title: '双击编辑' }),
+    chips
+  );
+  if (task.note) main.append(h('p', { class: 'task-note', text: task.note }));
+
+  // 列表里只展示最新一条进展，其余进详情
+  const comments = taskComments(task.id);
+  if (comments.length) {
+    const latest = comments[0];
+    main.append(
+      h(
+        'p',
+        { class: 'task-comment', title: comments.length > 1 ? `共 ${comments.length} 条进展，双击查看全部` : latest.body },
+        h('span', { class: 'comment-time', text: `进展 ${fmtTime(latest.created_at)}` }),
+        h('span', { class: 'comment-text', text: latest.body }),
+        comments.length > 1 ? h('span', { class: 'comment-more', text: `+${comments.length - 1}` }) : null
+      )
+    );
+  }
+
+  const actions = h(
+    'div',
+    { class: 'task-actions' },
+    h('button', {
+      class: 'icon-btn',
+      type: 'button',
+      title: '编辑',
+      'aria-label': '编辑事项',
+      onClick: () => openTaskDialog(task.id),
+    }, svgIcon('edit')),
+    h('button', {
+      class: 'icon-btn',
+      type: 'button',
+      title: '删除',
+      'aria-label': '删除事项',
+      onClick: () => removeTask(task.id),
+    }, svgIcon('trash'))
+  );
+
+  const li = h(
+    'li',
+    { class: `task-item${task.done ? ' is-done' : ''}`, dataset: { id: task.id } },
+    h('label', { class: 'check-wrap' }, checkbox, h('span', { class: 'check-visual' })),
+    main,
+    actions
+  );
+
+  li.addEventListener('dblclick', (event) => {
+    if (event.target.closest('.check-wrap, .task-actions')) return;
+    openTaskDialog(task.id);
+  });
+
+  return li;
+}
+
+/* ---------------- 写操作 ---------------- */
+
+async function addTask() {
+  const project = currentProject();
+  if (!project) return;
+
+  const title = ui.taskInput.value.trim();
+  if (!title) {
+    ui.taskInput.focus();
+    return;
+  }
+
+  const body = {
+    title,
+    priority: ui.taskPriority.value,
+    due_date: ui.taskDue.value,
+    note: ui.taskNote.value.trim(),
+  };
+
+  await mutate(() => api(`/api/projects/${project.id}/tasks`, { method: 'POST', body }));
+  ui.taskInput.value = '';
+  ui.taskNote.value = '';
+  ui.taskDue.value = '';
+  ui.taskPriority.value = 'medium';
+  ui.taskInput.focus();
+}
+
+function toggleTask(taskId, done) {
+  mutate(
+    () => api(`/api/tasks/${taskId}`, { method: 'PATCH', body: { done } }),
+    done ? '已标记完成' : '已恢复为未完成'
+  );
+}
+
+function removeTask(taskId) {
+  mutate(() => api(`/api/tasks/${taskId}`, { method: 'DELETE' }), '已删除事项');
+}
+
+function changeProjectStatus(status) {
+  const project = currentProject();
+  if (!project || project.status === status) return;
+  mutate(
+    () => api(`/api/projects/${project.id}`, { method: 'PATCH', body: { status } }),
+    `状态已更新为「${STATUS_META[status].label}」`
+  );
+}
+
+function toggleProjectDone() {
+  const project = currentProject();
+  if (!project) return;
+
+  if (project.status === 'done') {
+    mutate(() => api(`/api/projects/${project.id}/reopen`, { method: 'POST' }), '项目已重新开始');
+    return;
+  }
+
+  const ok = window.confirm(`把「${project.name}」的所有事项标记为已完成？`);
+  if (!ok) return;
+  mutate(() => api(`/api/projects/${project.id}/complete`, { method: 'POST' }), '项目已完成');
+}
+
+function removeProject() {
+  const project = currentProject();
+  if (!project) return;
+
+  const ok = window.confirm(
+    `删除项目「${project.name}」及其 ${project.total} 条事项？\n删除后不可恢复，建议先导出 Excel 备份。`
+  );
+  if (!ok) return;
+
+  state.selectedId = null;
+  state.shellFor = null;
+  mutate(() => api(`/api/projects/${project.id}`, { method: 'DELETE' }), '项目已删除');
+}
+
+function clearCompleted() {
+  const project = currentProject();
+  if (!project) return;
+  mutate(
+    () => api(`/api/projects/${project.id}/clear-completed`, { method: 'POST' }),
+    '已清除已完成事项'
+  );
+}
+
+/* ---------------- 弹窗 ---------------- */
+
+function openProjectDialog(projectId) {
+  const project = projectId ? state.projects.find((p) => p.id === projectId) : null;
+  editingProjectId = project ? project.id : null;
+
+  el.projectDialogTitle.textContent = project ? '编辑项目' : '新建项目';
+  el.pSubmit.textContent = project ? '保存' : '创建';
+  el.pName.value = project ? project.name : '';
+  el.pDesc.value = project ? project.description || '' : '';
+  el.pStatus.value = project ? project.status : 'active';
+  el.pDue.value = project ? project.due_date || '' : '';
+
+  el.projectDialog.showModal();
+  el.pName.focus();
+  el.pName.select();
+}
+
+function openTaskDialog(taskId) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+
+  editingTaskId = task.id;
+  el.tTitle.value = task.title;
+  el.tPriority.value = task.priority;
+  el.tDue.value = task.due_date || '';
+  el.tNote.value = task.note || '';
+  el.tCommentInput.value = '';
+  renderDialogComments(task.id);
+
+  el.taskDialog.showModal();
+  el.tTitle.focus();
+  el.tTitle.select();
+}
+
+async function onProjectSubmit(event) {
+  event.preventDefault();
+  const name = el.pName.value.trim();
+  if (!name) {
+    toast('请填写项目名称', 'error');
+    el.pName.focus();
+    return;
+  }
+
+  const body = {
+    name,
+    description: el.pDesc.value.trim(),
+    status: el.pStatus.value,
+    due_date: el.pDue.value,
+  };
+  const targetId = editingProjectId;
+  el.projectDialog.close();
+
+  await mutate(async () => {
+    if (targetId) {
+      await api(`/api/projects/${targetId}`, { method: 'PATCH', body });
+    } else {
+      const created = await api('/api/projects', { method: 'POST', body });
+      state.selectedId = created.id;
+      state.shellFor = null;
+      storageSet('todo.selectedProject', String(created.id));
+    }
+  }, targetId ? '项目已更新' : '项目已创建');
+}
+
+async function onTaskSubmit(event) {
+  event.preventDefault();
+  const title = el.tTitle.value.trim();
+  if (!title) {
+    toast('请填写事项内容', 'error');
+    el.tTitle.focus();
+    return;
+  }
+
+  const targetId = editingTaskId;
+  if (!targetId) return;
+
+  const body = {
+    title,
+    priority: el.tPriority.value,
+    due_date: el.tDue.value,
+    note: el.tNote.value.trim(),
+  };
+  el.taskDialog.close();
+
+  await mutate(() => api(`/api/tasks/${targetId}`, { method: 'PATCH', body }), '事项已更新');
+}
+
+/* ---------------- 进展记录 ---------------- */
+
+function renderDialogComments(taskId) {
+  const list = taskComments(taskId);
+  el.tCommentCount.textContent = String(list.length);
+
+  if (!list.length) {
+    el.tCommentList.replaceChildren(
+      h('p', { class: 'comment-empty', text: '还没有进展记录，写下第一条吧。' })
+    );
+    return;
+  }
+
+  el.tCommentList.replaceChildren(
+    ...list.map((comment) =>
+      h(
+        'div',
+        { class: 'comment-item' },
+        h(
+          'div',
+          { class: 'comment-meta' },
+          h('span', { text: fmtTime(comment.created_at) }),
+          h('button', {
+            class: 'link-btn link-tiny',
+            type: 'button',
+            text: '删除',
+            onClick: () => removeComment(comment.id),
+          })
+        ),
+        h('p', { class: 'comment-body', text: comment.body })
+      )
+    )
+  );
+}
+
+async function addTaskComment() {
+  const taskId = editingTaskId;
+  if (!taskId) return;
+
+  const body = el.tCommentInput.value.trim();
+  if (!body) {
+    el.tCommentInput.focus();
+    toast('先写点内容再保存', 'error');
+    return;
+  }
+
+  el.tCommentAdd.disabled = true;
+  setBusy(true);
+  try {
+    await api(`/api/tasks/${taskId}/comments`, { method: 'POST', body: { body } });
+    el.tCommentInput.value = '';
+    await refresh(); // 同步列表中的「最新进展」
+    if (el.taskDialog.open) renderDialogComments(taskId);
+    toast('已添加进展');
+  } catch (err) {
+    toast(err.message || '添加失败', 'error');
+    markFailed();
+  } finally {
+    el.tCommentAdd.disabled = false;
+    el.tCommentInput.focus();
+  }
+}
+
+async function removeComment(commentId) {
+  const taskId = editingTaskId;
+  try {
+    await api(`/api/comments/${commentId}`, { method: 'DELETE' });
+    await refresh();
+    if (taskId && el.taskDialog.open) renderDialogComments(taskId);
+    toast('已删除该条进展');
+  } catch (err) {
+    toast(err.message || '删除失败', 'error');
+  }
+}
+
+/* ---------------- 项目进度调整 ---------------- */
+
+function setProgressValue(value) {
+  const num = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  el.progressRange.value = String(num);
+  el.progressNumber.value = String(num);
+  return num;
+}
+
+function openProgressDialog() {
+  const project = currentProject();
+  if (!project) return;
+
+  setProgressValue(project.progress);
+  el.progressHint.textContent =
+    project.progress_source === 'manual'
+      ? `当前是手动进度；按事项自动计算的结果为 ${project.auto_progress}%。`
+      : `当前按事项自动计算（${project.auto_progress}%）。填入数值后会锁定为手动进度，可随时恢复自动。`;
+  el.progressAuto.hidden = project.progress_source !== 'manual';
+
+  el.progressDialog.showModal();
+  el.progressNumber.focus();
+  el.progressNumber.select();
+}
+
+async function onProgressSubmit(event) {
+  event.preventDefault();
+  const project = currentProject();
+  if (!project) return;
+
+  const value = setProgressValue(el.progressNumber.value);
+  el.progressDialog.close();
+  await mutate(
+    () => api(`/api/projects/${project.id}`, { method: 'PATCH', body: { progress_manual: value } }),
+    `进度已设为 ${value}%`
+  );
+}
+
+async function resetProgressAuto() {
+  const project = currentProject();
+  if (!project) return;
+
+  el.progressDialog.close();
+  await mutate(
+    () => api(`/api/projects/${project.id}`, { method: 'PATCH', body: { progress_manual: null } }),
+    '已恢复为自动进度'
+  );
+}
+
+/* ---------------- 导出 Excel ---------------- */
+
+function filenameFromDisposition(disposition) {
+  if (!disposition) return null;
+  const utf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8) {
+    try {
+      return decodeURIComponent(utf8[1].trim());
+    } catch {
+      /* ignore */
+    }
+  }
+  const plain = disposition.match(/filename="?([^";]+)"?/i);
+  return plain ? plain[1].trim() : null;
+}
+
+async function exportExcel() {
+  el.exportBtn.disabled = true;
+  setBusy(true);
+  try {
+    const res = await fetch('/api/export.xlsx');
+    if (!res.ok) {
+      let message = `导出失败（${res.status}）`;
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
+    }
+
+    const blob = await res.blob();
+    const filename = filenameFromDisposition(res.headers.get('Content-Disposition')) || '待办清单.xlsx';
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    markSaved();
+    toast(`已导出 ${filename}`);
+  } catch (err) {
+    markFailed();
+    toast(err.message || '导出失败', 'error');
+  } finally {
+    el.exportBtn.disabled = false;
+  }
+}
+
+/* ---------------- 事件绑定 ---------------- */
+
+function isTypingTarget(target) {
+  if (!target || !target.tagName) return false;
+  return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable;
+}
+
+function bindEvents() {
+  const onSearch = debounce(() => {
+    state.query = el.search.value;
+    render();
+  }, 140);
+  el.search.addEventListener('input', onSearch);
+  el.search.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      el.search.value = '';
+      state.query = '';
+      render();
+      el.search.blur();
+    }
+  });
+
+  el.newProjectBtn.addEventListener('click', () => openProjectDialog(null));
+  el.exportBtn.addEventListener('click', exportExcel);
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === '/' && !isTypingTarget(event.target)) {
+      event.preventDefault();
+      el.search.focus();
+      el.search.select();
+    }
+  });
+
+  el.projectForm.addEventListener('submit', onProjectSubmit);
+  el.taskForm.addEventListener('submit', onTaskSubmit);
+  el.progressForm.addEventListener('submit', onProgressSubmit);
+  el.progressAuto.addEventListener('click', resetProgressAuto);
+
+  el.progressRange.addEventListener('input', () => {
+    el.progressNumber.value = el.progressRange.value;
+  });
+  el.progressNumber.addEventListener('input', () => {
+    const num = Math.max(0, Math.min(100, Math.round(Number(el.progressNumber.value) || 0)));
+    el.progressRange.value = String(num);
+  });
+  el.progressPresets.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-value]');
+    if (btn) setProgressValue(btn.dataset.value);
+  });
+
+  el.tCommentAdd.addEventListener('click', addTaskComment);
+  el.tCommentInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      addTaskComment();
+    }
+  });
+
+  for (const dialog of [el.projectDialog, el.taskDialog, el.progressDialog]) {
+    for (const closeBtn of dialog.querySelectorAll('[data-close]')) {
+      closeBtn.addEventListener('click', () => dialog.close());
+    }
+    dialog.addEventListener('close', () => {
+      if (dialog === el.projectDialog) editingProjectId = null;
+      if (dialog === el.taskDialog) editingTaskId = null;
+    });
+  }
+
+  // 定期刷新，多标签页/多端同时编辑时保持一致
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) {
+      refresh();
+    }
+  }, 30000);
+}
+
+/* ---------------- 启动 ---------------- */
+
+bindEvents();
+renderDateLine();
+refresh();
