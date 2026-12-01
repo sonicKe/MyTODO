@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const EXCLUDE_DIRS = new Set(['node_modules', 'data', '.npm-cache', 'archive', 'out']);
+const EXCLUDE_DIRS = new Set(['node_modules', 'data', '.npm-cache', 'archive', 'out', '.git', '.vscode']);
 const EXCLUDE_FILES = [/\.db$/, /\.db-wal$/, /\.db-shm$/];
 
 const version =
