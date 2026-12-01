@@ -166,3 +166,7 @@ npm run test:ui               # 另开一个终端
 - 附件 / 子任务 / 标签
 - 登录与多用户（`projects` 加 `owner_id`）
 - 图表化周报（按 `completed_at` 统计完成趋势）
+
+## 许可
+
+[MIT](LICENSE) © 2026 sonicKe
