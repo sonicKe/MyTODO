@@ -107,7 +107,10 @@ async function main() {
   });
   check('页面加载并完成数据拉取', true, dateLine);
 
-  const saveText = await evaluate('document.getElementById("save-text").textContent');
+  const saveText = await waitFor(async () => {
+    const text = await evaluate('document.getElementById("save-text").textContent');
+    return text.includes('已自动保存') ? text : null;
+  });
   check('侧栏显示自动保存状态', saveText.includes('已自动保存'), saveText);
 
   /* 2. 自建临时项目 */
@@ -160,7 +163,10 @@ async function main() {
       evaluate(`[...document.querySelectorAll('.task-title')].some((n) => n.textContent === ${JSON.stringify(taskTitle)})`)
     )
   );
-  check('新增后输入框已清空', (await evaluate('document.querySelector(".composer-input").value === ""')) === true);
+  check(
+    '新增后输入框已清空',
+    (await waitFor(() => evaluate('document.querySelector(".composer-input").value === ""'))) === true
+  );
 
   const tagColorStyle = await evaluate(`(() => {
     const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
@@ -168,6 +174,12 @@ async function main() {
     return chip ? chip.style.color : '';
   })()`);
   check('新建事项显示标签色块', /rgb\(220,\s*38,\s*38\)|#DC2626/i.test(tagColorStyle), tagColorStyle);
+
+  const barColor = await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    return li ? li.style.getPropertyValue('--task-color').trim() : '';
+  })()`);
+  check('事项行左侧显示主题色条', barColor === '#DC2626', barColor);
 
   const dbTag = await evaluate(`fetch('/api/state').then((r) => r.json()).then((s) => {
     const t = s.tasks.find((x) => x.title === ${JSON.stringify(taskTitle)});
@@ -296,6 +308,40 @@ async function main() {
     )) === 'yes'
   );
 
+  /* 5.6 只设颜色、不设标签：仍应以左侧色条体现 */
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    li.querySelector('.task-actions .icon-btn[title="编辑"]').click();
+    return true;
+  })()`);
+  await waitFor(() => evaluate('document.getElementById("task-dialog").open'));
+
+  await evaluate(`(() => {
+    document.querySelector('#t-icons .tag-cell:not([data-icon])').click();
+    document.querySelector('#t-colors .swatch[data-hex="#7C3AED"]').click();
+    document.getElementById('task-form').requestSubmit();
+    return true;
+  })()`);
+
+  const colorOnly = await waitFor(async () => {
+    const state = await fetch('http://127.0.0.1:3100/api/state').then((r) => r.json());
+    const task = state.tasks.find((t) => t.title === taskTitle);
+    return task && !task.icon && task.color === '#7C3AED' ? task : null;
+  });
+  check('可以只设颜色不设标签', !!colorOnly);
+
+  check(
+    '无标签时仍显示颜色条',
+    (await waitFor(() =>
+      evaluate(`(() => {
+        const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+        if (!li) return '';
+        const chip = li.querySelector('.task-tag');
+        return !chip && li.style.getPropertyValue('--task-color').trim() === '#7C3AED' ? 'ok' : '';
+      })()`)
+    )) === 'ok'
+  );
+
   /* 6. 手动进度：设为 60% 再恢复自动 */
   await evaluate('document.querySelector(".ph-progress .link-tiny").click()');
   check('打开进度弹窗', (await waitFor(() => evaluate('document.getElementById("progress-dialog").open'))) === true);
@@ -366,5 +412,5 @@ async function main() {
 
 main().catch((err) => {
   console.error('\nUI 测试执行出错：', err.message);
-  process.exitCode = 1;
+  process.exit(1);
 });

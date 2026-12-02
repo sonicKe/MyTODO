@@ -1642,3 +1642,32 @@ textarea {
   flex: 1;
   min-width: 0;
 }
+
+/* =========================================================
+   v1.2.1：事项主题色在列表中的简洁呈现（左侧色条）
+   ========================================================= */
+
+.task-item {
+  position: relative;
+  padding-left: 16px;
+}
+
+.task-item::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--task-color, transparent);
+  transition: opacity 0.15s;
+}
+
+.task-item.is-done::before {
+  opacity: 0.4;
+}
+
+.task-item:hover::before {
+  opacity: 1;
+}

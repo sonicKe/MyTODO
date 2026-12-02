@@ -1,24 +1,24 @@
 {
-    "name":  "todo-projects",
-    "version":  "1.2.0",
-    "private":  true,
-    "type":  "module",
-    "description":  "MyTODO：项目 / 事项 两级待办应用，SQLite 自动持久化，支持手动进度、进展记录与 Excel 导出",
-    "license":  "MIT",
-    "main":  "server.mjs",
-    "scripts":  {
-                    "start":  "node --disable-warning=ExperimentalWarning server.mjs",
-                    "dev":  "node --disable-warning=ExperimentalWarning --watch server.mjs",
-                    "test":  "node tests/smoke.mjs",
-                    "test:ui":  "node tests/ui-smoke.mjs",
-                    "export":  "node scripts/export.mjs",
-                    "example":  "node scripts/make-example.mjs",
-                    "archive":  "node scripts/archive.mjs"
-                },
-    "engines":  {
-                    "node":  "\u003e=22.5.0"
-                },
-    "dependencies":  {
-                         "exceljs":  "^4.4.0"
-                     }
+  "name": "todo-projects",
+  "version": "1.2.1",
+  "private": true,
+  "type": "module",
+  "description": "MyTODO：项目 / 事项 两级待办应用，SQLite 自动持久化，支持手动进度、进展记录、主题色与标签",
+  "license": "MIT",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.mjs",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.mjs",
+    "test": "node tests/smoke.mjs",
+    "test:ui": "node tests/ui-smoke.mjs",
+    "export": "node scripts/export.mjs",
+    "example": "node scripts/make-example.mjs",
+    "archive": "node scripts/archive.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
 }

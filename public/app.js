@@ -871,6 +871,9 @@ function taskItem(task) {
     actions
   );
 
+  // 主题色：即使是「无标签」的事项，也用左侧色条体现颜色
+  if (tagColor) li.style.setProperty('--task-color', tagColor);
+
   li.addEventListener('dblclick', (event) => {
     if (event.target.closest('.check-wrap, .task-actions')) return;
     openTaskDialog(task.id);
@@ -1030,11 +1033,8 @@ function pickProjectColor(hex) {
 
 function pickTaskIcon(key) {
   draftTaskIcon = key;
-  if (!key) {
-    draftTaskColor = null;
-  } else if (!draftTaskColor) {
-    draftTaskColor = TAG_ICONS[key].color;
-  }
+  // 只补默认色，不覆盖用户已选的颜色；清空标签时也保留颜色（列表靠左侧色条体现）
+  if (key && !draftTaskColor) draftTaskColor = TAG_ICONS[key].color;
   buildIconGrid(el.tIcons, draftTaskIcon, pickTaskIcon);
   buildSwatches(el.tColors, draftTaskColor, pickTaskColor);
 }
@@ -1401,6 +1401,8 @@ function bindEvents() {
       closeBtn.addEventListener('click', () => dialog.close());
     }
     dialog.addEventListener('close', () => {
+      // close() 的 close 事件是异步派发的；若弹窗已被重新打开，忽略这次回调
+      if (dialog.open) return;
       if (dialog === el.projectDialog) editingProjectId = null;
       if (dialog === el.taskDialog) {
         editingTaskId = null;
