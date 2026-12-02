@@ -3,6 +3,7 @@
  * 运行前需先启动服务：npm start；然后 npm test
  */
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -300,9 +301,15 @@ async function main() {
     (briefRes.headers.get('content-disposition') || '').includes("filename*=UTF-8''")
   );
 
+  const now = new Date();
+  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
   const monthRes = await fetch(`${BASE}/api/report?style=brief&period=month`);
   const monthText = await monthRes.text();
-  check('月报措辞与起始日正确', monthText.startsWith('# 月报') && monthText.includes('本月'));
+  check(
+    '月报措辞与起始日正确',
+    monthText.startsWith('# 月报') && monthText.includes(monthStart),
+    monthStart
+  );
 
   const ledgerRes = await fetch(`${BASE}/api/report?style=ledger&period=week&project=${projectId}`);
   const ledgerBuf = Buffer.from(await ledgerRes.arrayBuffer());
@@ -336,6 +343,45 @@ async function main() {
   const badScope = await fetch(`${BASE}/api/report?style=brief&project=999999`);
   check('不存在的项目返回 404', badScope.status === 404);
 
+  /* 9.5 PPT 与「无进展」分支 */
+  const stateBeforeSlides = await call('GET', '/api/state');
+  const slidesRes = await fetch(`${BASE}/api/report?style=slides&period=week`);
+  const slidesBuf = Buffer.from(await slidesRes.arrayBuffer());
+  check(
+    'PPT 返回 pptx 类型',
+    slidesRes.status === 200 &&
+      (slidesRes.headers.get('content-type') || '').includes('presentationml') &&
+      slidesBuf[0] === 0x50 &&
+      slidesBuf[1] === 0x4b
+  );
+
+  const pptZip = await JSZip.loadAsync(slidesBuf);
+  const slideNames = Object.keys(pptZip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+  check(
+    'PPT 至少封面 + 每个项目一页',
+    slideNames.length >= 1 + stateBeforeSlides.data.projects.length,
+    `${slideNames.length} 页 / ${stateBeforeSlides.data.projects.length} 项目`
+  );
+  const coverXml = await pptZip.file('ppt/slides/slide1.xml').async('string');
+  check('PPT 封面含报告标题与统计', coverXml.includes('周报') && coverXml.includes('本期推进'));
+
+  const emptyProject = await call('POST', '/api/projects', { name: '空进展项目' });
+  const emptyBriefRes = await fetch(`${BASE}/api/report?style=brief&period=week&project=${emptyProject.data.id}`);
+  const emptyBrief = await emptyBriefRes.text();
+  check(
+    '无变动项目标注「本期无进展」',
+    emptyBrief.includes('本期无进展') && emptyBrief.includes('本期没有事项推进'),
+    emptyBrief.slice(0, 80)
+  );
+
+  const emptySlidesRes = await fetch(`${BASE}/api/report?style=slides&period=week&project=${emptyProject.data.id}`);
+  const emptyZip = await JSZip.loadAsync(Buffer.from(await emptySlidesRes.arrayBuffer()));
+  const emptySlideCount = Object.keys(emptyZip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).length;
+  check('空项目 PPT 仍单独成页（封面 + 1 页）', emptySlideCount === 2, String(emptySlideCount));
+
+  const emptyBoard = await fetch(`${BASE}/api/report?style=board&period=week&project=${emptyProject.data.id}`).then((r) => r.text());
+  check('看板同样标注无进展', emptyBoard.includes('本期无进展') && emptyBoard.includes('本期推进事项'));
+
   /* 10. 清除已完成 */
   const cleared = await call('POST', `/api/projects/${projectId}/clear-completed`);
   check('清除已完成事项', cleared.status === 200 && cleared.data.removed === 2);
@@ -343,6 +389,7 @@ async function main() {
   /* 10. 清理 */
   const del = await call('DELETE', `/api/projects/${projectId}`);
   check('DELETE 项目成功', del.status === 200);
+  await call('DELETE', `/api/projects/${emptyProject.data.id}`);
 
   state = await call('GET', '/api/state');
   check('删除后项目与事项都已移除', !state.data.projects.some((p) => p.id === projectId));

@@ -406,7 +406,10 @@ async function main() {
   check('点击「报告」打开报告中心', (await waitFor(() => evaluate('document.getElementById("report-dialog").open'))) === true);
 
   const styleCards = await evaluate('document.querySelectorAll("#report-styles .report-card").length');
-  check('提供 3 种报告风格', styleCards === 3, String(styleCards));
+  check('提供 4 种报告风格', styleCards === 4, String(styleCards));
+
+  const hasSlides = await evaluate('!!document.querySelector(\'#report-styles .report-card[data-style="slides"]\')');
+  check('包含 PPT 风格入口', hasSlides === true);
 
   const scopeOptions = await evaluate('document.getElementById("report-scope").options.length');
   check('报告范围可选项目', scopeOptions >= 2, String(scopeOptions));
