@@ -140,6 +140,7 @@ const state = {
   query: '',
   connection: 'loading', // loading | ok | error
   shellFor: null,
+  expanded: new Set(),
 };
 
 const el = {
@@ -177,6 +178,11 @@ const el = {
   tCommentInput: document.getElementById('t-comment-input'),
   tCommentAdd: document.getElementById('t-comment-add'),
   tCommentHint: document.getElementById('t-comment-hint'),
+  tSubBlock: document.getElementById('t-sub-block'),
+  tSubList: document.getElementById('t-sub-list'),
+  tSubCount: document.getElementById('t-sub-count'),
+  tSubInput: document.getElementById('t-sub-input'),
+  tSubAdd: document.getElementById('t-sub-add'),
   progressDialog: document.getElementById('progress-dialog'),
   progressForm: document.getElementById('progress-form'),
   progressHint: document.getElementById('progress-hint'),
@@ -751,11 +757,25 @@ function updateHeader(project) {
 /* ---------------- 事项列表更新 ---------------- */
 
 function updateTasks(project) {
-  const tasks = projectTasks(project.id);
+  const all = projectTasks(project.id);
+
+  // 子事项分组
+  const children = new Map();
+  for (const task of all) {
+    if (!task.parent_id) continue;
+    const list = children.get(task.parent_id) || [];
+    list.push(task);
+    children.set(task.parent_id, list);
+  }
+  for (const list of children.values()) {
+    list.sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order || a.id - b.id);
+  }
+
+  const tops = all.filter((t) => !t.parent_id);
   const counts = {
-    all: tasks.length,
-    active: tasks.filter((t) => !t.done).length,
-    done: tasks.filter((t) => t.done).length,
+    all: tops.length,
+    active: tops.filter((t) => !t.done).length,
+    done: tops.filter((t) => t.done).length,
   };
 
   for (const [key, refs] of Object.entries(ui.filterButtons)) {
@@ -765,22 +785,41 @@ function updateTasks(project) {
   ui.clearDone.hidden = counts.done === 0;
 
   const q = state.query.trim().toLowerCase();
-  let visible = tasks.filter((task) => {
+  const matchesQuery = (task) => !q || `${task.title} ${task.note || ''}`.toLowerCase().includes(q);
+  const matchesFilter = (task) => {
     if (state.filter === 'active' && task.done) return false;
     if (state.filter === 'done' && !task.done) return false;
-    if (q && !`${task.title} ${task.note || ''}`.toLowerCase().includes(q)) return false;
     return true;
+  };
+  const matches = (task) => matchesQuery(task) && matchesFilter(task);
+
+  const visibleTops = tops.filter((task) => {
+    const kids = children.get(task.id) || [];
+    return matches(task) || kids.some(matches);
   });
+  visibleTops.sort(
+    (a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order || a.id - b.id
+  );
 
-  visible.sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order || a.id - b.id);
+  const rows = [];
+  for (const task of visibleTops) {
+    const kids = children.get(task.id) || [];
+    const visibleKids = kids.filter(matches);
+    const forceOpen = kids.length > 0 && !matches(task) && visibleKids.length > 0;
+    const expanded = state.expanded.has(task.id) || forceOpen;
+    rows.push(taskItem(task, { children: kids, expanded }));
+    if (expanded) {
+      for (const kid of visibleKids) rows.push(taskItem(kid, { isSub: true }));
+    }
+  }
 
-  ui.list.replaceChildren(...visible.map(taskItem));
-  ui.list.hidden = visible.length === 0;
+  ui.list.replaceChildren(...rows);
+  ui.list.hidden = rows.length === 0;
 
-  if (visible.length === 0) {
+  if (rows.length === 0) {
     ui.empty.hidden = false;
     ui.emptyIcon.replaceChildren(svgIcon('inbox'));
-    if (tasks.length === 0) {
+    if (tops.length === 0) {
       ui.emptyTitle.textContent = '这个项目还没有事项';
       ui.emptyDesc.textContent = '在上方输入框写下第一条事项，回车即可保存。';
     } else if (q) {
@@ -798,7 +837,14 @@ function updateTasks(project) {
   }
 }
 
-function taskItem(task) {
+function toggleSubtasks(taskId) {
+  if (state.expanded.has(taskId)) state.expanded.delete(taskId);
+  else state.expanded.add(taskId);
+  const project = currentProject();
+  if (project) updateTasks(project);
+}
+
+function taskItem(task, opts = {}) {
   const overdue = dueClass(task.due_date, task.done);
   const meta = PRIORITY_META[task.priority] || PRIORITY_META.medium;
 
@@ -812,6 +858,25 @@ function taskItem(task) {
   }
   if (task.note) {
     chips.append(h('span', { class: 'chip chip-note', text: '备注' }));
+  }
+  if (opts.isSub) {
+    chips.append(h('span', { class: 'chip', text: '子事项' }));
+  }
+  if (opts.children && opts.children.length) {
+    const doneCount = opts.children.filter((child) => child.done).length;
+    chips.append(
+      h('button', {
+        class: `chip chip-sub${opts.expanded ? ' is-open' : ''}`,
+        type: 'button',
+        text: `子事项 ${doneCount}/${opts.children.length}`,
+        title: opts.expanded ? '收起子事项' : '展开子事项',
+        'aria-expanded': String(Boolean(opts.expanded)),
+        onClick: (event) => {
+          event.stopPropagation();
+          toggleSubtasks(task.id);
+        },
+      })
+    );
   }
 
   const tagColor = taskTagColor(task);
@@ -870,7 +935,10 @@ function taskItem(task) {
 
   const li = h(
     'li',
-    { class: `task-item${task.done ? ' is-done' : ''}`, dataset: { id: task.id } },
+    {
+      class: `task-item${task.done ? ' is-done' : ''}${opts.isSub ? ' is-sub' : ''}${opts.expanded ? ' is-open' : ''}`,
+      dataset: { id: task.id },
+    },
     h('label', { class: 'check-wrap' }, checkbox, h('span', { class: 'check-visual' })),
     main,
     actions
@@ -1049,6 +1117,96 @@ function pickTaskColor(hex) {
   buildSwatches(el.tColors, draftTaskColor, pickTaskColor);
 }
 
+/* ---------------- 子事项 ---------------- */
+
+function dialogParentTask() {
+  return state.tasks.find((t) => t.id === editingTaskId) || null;
+}
+
+function renderDialogSubtasks(task) {
+  if (!task) return;
+  const kids = state.tasks.filter((t) => t.parent_id === task.id);
+  el.tSubCount.textContent = String(kids.length);
+  el.tSubBlock.hidden = Boolean(task.parent_id);
+
+  if (!kids.length) {
+    el.tSubList.replaceChildren(h('p', { class: 'subtask-empty', text: '还没有子事项，可在下方添加。' }));
+    return;
+  }
+
+  el.tSubList.replaceChildren(
+    ...kids.map((kid) =>
+      h(
+        'div',
+        { class: `subtask-row${kid.done ? ' is-done' : ''}` },
+        h('input', {
+          type: 'checkbox',
+          'aria-label': `标记子事项「${kid.title}」完成`,
+          checked: kid.done ? true : null,
+          onChange: (event) => toggleSubtaskDone(kid, event.target.checked),
+        }),
+        h('span', { class: 'subtask-title', text: kid.title, title: kid.title }),
+        h('button', {
+          class: 'link-btn link-tiny',
+          type: 'button',
+          text: '删除',
+          onClick: () => removeSubtask(kid),
+        })
+      )
+    )
+  );
+}
+
+async function addSubtask() {
+  const parent = dialogParentTask();
+  if (!parent) return;
+
+  const title = el.tSubInput.value.trim();
+  if (!title) {
+    el.tSubInput.focus();
+    return;
+  }
+
+  el.tSubAdd.disabled = true;
+  try {
+    await api(`/api/projects/${parent.project_id}/tasks`, {
+      method: 'POST',
+      body: { title, parent_id: parent.id },
+    });
+    el.tSubInput.value = '';
+    await refresh();
+    renderDialogSubtasks(dialogParentTask());
+    toast('已添加子事项');
+  } catch (err) {
+    toast(err.message || '添加失败', 'error');
+  } finally {
+    el.tSubAdd.disabled = false;
+    el.tSubInput.focus();
+  }
+}
+
+async function toggleSubtaskDone(kid, done) {
+  try {
+    await api(`/api/tasks/${kid.id}`, { method: 'PATCH', body: { done } });
+    await refresh();
+    renderDialogSubtasks(dialogParentTask());
+    toast(done ? '子事项已完成' : '子事项已恢复');
+  } catch (err) {
+    toast(err.message || '操作失败', 'error');
+  }
+}
+
+async function removeSubtask(kid) {
+  try {
+    await api(`/api/tasks/${kid.id}`, { method: 'DELETE' });
+    await refresh();
+    renderDialogSubtasks(dialogParentTask());
+    toast('已删除子事项');
+  } catch (err) {
+    toast(err.message || '删除失败', 'error');
+  }
+}
+
 /* ---------------- 弹窗 ---------------- */
 
 function openProjectDialog(projectId) {
@@ -1084,6 +1242,7 @@ function openTaskDialog(taskId) {
   buildIconGrid(el.tIcons, draftTaskIcon, pickTaskIcon);
   buildSwatches(el.tColors, draftTaskColor, pickTaskColor);
   renderDialogComments(task.id);
+  renderDialogSubtasks(task);
   startCommentHint();
 
   el.taskDialog.showModal();
@@ -1455,6 +1614,13 @@ function bindEvents() {
   });
 
   el.tCommentAdd.addEventListener('click', addTaskComment);
+  el.tSubAdd.addEventListener('click', addSubtask);
+  el.tSubInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addSubtask();
+    }
+  });
   el.tCommentInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();

@@ -1750,3 +1750,121 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================
+   v1.7：子事项
+   ========================================================= */
+
+.task-item.is-sub {
+  margin-left: 26px;
+  background: var(--surface-2);
+  border-style: dashed;
+}
+
+.task-item.is-sub::before {
+  opacity: 0.55;
+}
+
+.task-item.is-sub .task-title {
+  font-size: 13px;
+  font-weight: 450;
+}
+
+.task-item.is-open {
+  border-color: color-mix(in srgb, var(--task-color, var(--accent)) 34%, var(--border));
+}
+
+.chip-sub {
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip-sub:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.chip-sub.is-open {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.subtask-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.subtask-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.subtask-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+
+.subtask-row .subtask-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subtask-row.is-done .subtask-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.subtask-empty {
+  padding: 4px 2px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.subtask-compose {
+  display: flex;
+  gap: 8px;
+}
+
+.subtask-compose input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: 13px;
+  outline: none;
+}
+
+.subtask-compose input:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.subtask-hint {
+  padding: 6px 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}

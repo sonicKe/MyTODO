@@ -353,6 +353,54 @@ async function main() {
     )) === 'ok'
   );
 
+  /* 5.7 子事项 */
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    li.querySelector('.task-actions .icon-btn[title="编辑"]').click();
+    return true;
+  })()`);
+  await waitFor(() => evaluate('document.getElementById("task-dialog").open'));
+
+  await evaluate(`(() => {
+    document.getElementById('t-sub-input').value = '子事项一';
+    document.getElementById('t-sub-add').click();
+    return true;
+  })()`);
+  check(
+    '详情内可新增子事项',
+    (await waitFor(async () => (await evaluate('document.getElementById("t-sub-count").textContent')) === '1')) === true
+  );
+  check(
+    '子事项显示在详情列表',
+    (await waitFor(() => evaluate('document.querySelectorAll("#t-sub-list .subtask-row").length === 1'))) === true
+  );
+
+  await evaluate('document.getElementById("task-dialog").close()');
+
+  check(
+    '列表显示子事项计数',
+    /子事项 0\/1/.test(
+      await waitFor(async () => {
+        const text = await evaluate(`(() => {
+          const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+          const chip = li ? li.querySelector('.chip-sub') : null;
+          return chip ? chip.textContent : '';
+        })()`);
+        return text.includes('0/1') ? text : '';
+      })
+    )
+  );
+
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    li.querySelector('.chip-sub').click();
+    return true;
+  })()`);
+  check(
+    '展开后显示缩进的子事项行',
+    (await waitFor(() => evaluate('document.querySelectorAll(".task-item.is-sub").length === 1'))) === true
+  );
+
   /* 6. 手动进度：设为 60% 再恢复自动 */
   await evaluate('document.querySelector(".ph-progress .link-tiny").click()');
   check('打开进度弹窗', (await waitFor(() => evaluate('document.getElementById("progress-dialog").open'))) === true);

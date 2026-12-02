@@ -2,7 +2,7 @@
 
 一个两级结构的 TODO 应用：**项目 → 事项**。左侧选项目，右侧管事项；改动即时写入 SQLite，一键导出 Excel。
 
-> 当前版本 **v1.6.0**（2026-12-02）· 需求基线见 [docs/需求规格说明书-v1.6.md](docs/需求规格说明书-v1.6.md)
+> 当前版本 **v1.7.0**（2026-12-02）· 需求基线见 [docs/需求规格说明书-v1.7.md](docs/需求规格说明书-v1.7.md)
 
 ![界面预览](docs/preview.png)
 
@@ -19,6 +19,7 @@
 **事项（第二级）**
 
 - 输入框回车即加，支持优先级（高中低）、截止日期、备注
+- **子事项**：事项下可挂子事项（两级），子事项独立拥有完成状态、进展、优先级、颜色与标签；列表按「子事项 1/3」展开收起，详情弹窗内可直接增删
 - 标签与颜色：16 个内置图形标签（旗子、对勾、叉号、星标、疑问、注意、时钟、日历、书签、灵感、紧急、闪电、目标、文档、关注、清单），每个事项可单独配色；列表行左侧 3px 主题色条 + 标题左侧标签色块，无标签也能看出颜色
 - 勾选完成、双击编辑、删除；已完成事项自动沉到底部
 - 筛选：全部 / 进行中 / 已完成，带实时计数
@@ -114,12 +115,14 @@ TODO/
 
 ```
 projects 1 ──── N tasks 1 ──── N task_comments      (外键级联删除)
+                  │
+                  └── parent_id 自引用：子事项（仅两级）
 ```
 
 | 表 | 字段 |
 | --- | --- |
 | `projects` | `id, name, description, status, due_date, progress_manual, color, sort_order, created_at, updated_at` |
-| `tasks` | `id, project_id, title, done, priority, due_date, note, color, icon, sort_order, created_at, completed_at` |
+| `tasks` | `id, project_id, parent_id, title, done, priority, due_date, note, color, icon, sort_order, created_at, completed_at` |
 | `task_comments` | `id, task_id, body, created_at` |
 
 - 状态取值：`todo` / `active` / `paused` / `done`
@@ -139,7 +142,7 @@ projects 1 ──── N tasks 1 ──── N task_comments      (外键级�
 | POST | `/api/projects` | 新建项目 |
 | PATCH | `/api/projects/:id` | 改名称 / 描述 / 状态 / 截止日期 / 主题色（`color`） / 手动进度（`progress_manual`，传 `null` 恢复自动） |
 | DELETE | `/api/projects/:id` | 删除项目及其事项（进展一并级联删除） |
-| POST | `/api/projects/:id/tasks` | 在项目下新建事项（含 `icon`、`color`） |
+| POST | `/api/projects/:id/tasks` | 在项目下新建事项（含 `icon`、`color`；传 `parent_id` 即创建子事项） |
 | PATCH | `/api/tasks/:id` | 改标题 / 完成 / 优先级 / 截止日期 / 备注 / 标签 / 颜色 / 所属项目 |
 | DELETE | `/api/tasks/:id` | 删除事项 |
 | POST | `/api/tasks/:id/comments` | 追加一条进展记录 |
@@ -177,6 +180,7 @@ npm run test:ui               # 另开一个终端
 - [需求规格说明书 v1.2](docs/需求规格说明书-v1.2.md)：1.2 项目主题色 + 事项标签/颜色
 - [需求规格说明书 v1.5](docs/需求规格说明书-v1.5.md)：1.5 周报/月报三种风格
 - [需求规格说明书 v1.6](docs/需求规格说明书-v1.6.md)：1.6 周报内容重构 + PPT（每项目一页）
+- [需求规格说明书 v1.7](docs/需求规格说明书-v1.7.md)：1.7 子事项（两级）
 - [更新日志](CHANGELOG.md)
 - 版本归档：本地执行 `npm run archive` 生成 `archive/MyTODO-v<版本>.zip`（构建产物，不入库）
 

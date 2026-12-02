@@ -88,6 +88,26 @@ async function main() {
   const badIcon = await call('POST', `/api/projects/${projectId}/tasks`, { title: 'x', icon: 'nope' });
   check('非法标签返回 400', badIcon.status === 400);
 
+  /* 3.5 子事项 */
+  const sub = await call('POST', `/api/projects/${projectId}/tasks`, {
+    title: '子事项 A',
+    parent_id: task1.data.id,
+  });
+  check('创建子事项', sub.status === 201 && sub.data.parent_id === task1.data.id);
+
+  const subComment = await call('POST', `/api/tasks/${sub.data.id}/comments`, { body: '子事项进展一' });
+  check('子事项可单独记录进展', subComment.status === 201);
+
+  const stateAfterSub = await call('GET', '/api/state');
+  const projAfterSub = stateAfterSub.data.projects.find((p) => p.id === projectId);
+  check('子事项不计入项目事项数', projAfterSub.total === 2, String(projAfterSub.total));
+
+  const badThird = await call('POST', `/api/projects/${projectId}/tasks`, {
+    title: '三级事项',
+    parent_id: sub.data.id,
+  });
+  check('子事项下不能再建子事项', badThird.status === 400);
+
   let state = await call('GET', '/api/state');
   let project = state.data.projects.find((p) => p.id === projectId);
   check('新项目事项统计正确', project.total === 2 && project.done === 0 && project.progress === 0);
@@ -228,38 +248,45 @@ async function main() {
 
   const detailHeaders = detail.getRow(1).values.slice(1);
   check(
-    '事项明细表头包含标签、颜色与进展列',
+    '事项明细表头包含父事项、标签、颜色与进展列',
     detailHeaders.join('|') ===
-      '项目|事项|状态|优先级|标签|颜色|截止日期|备注|最新进展|进展条数|创建时间|完成时间',
+      '项目|父事项|事项|状态|优先级|标签|颜色|截止日期|备注|最新进展|进展条数|创建时间|完成时间',
     detailHeaders.join('|')
   );
 
   const detailTitles = [];
   let editedRow = null;
   let taggedRow = null;
+  let subRow = null;
   detail.eachRow((row, index) => {
     if (index === 1) return;
-    detailTitles.push(row.getCell(2).value);
-    if (row.getCell(2).value === '改过标题的事项') editedRow = row;
-    if (row.getCell(2).value === '第一条测试事项') taggedRow = row;
+    detailTitles.push(row.getCell(3).value);
+    if (row.getCell(3).value === '改过标题的事项') editedRow = row;
+    if (row.getCell(3).value === '第一条测试事项') taggedRow = row;
+    if (row.getCell(3).value === '子事项 A') subRow = row;
   });
   check('事项明细包含中文事项标题', detailTitles.includes('改过标题的事项'));
   check(
     '事项明细导出标签与颜色',
-    !!taggedRow && taggedRow.getCell(5).value === '旗子' && taggedRow.getCell(6).value === '#DC2626',
-    taggedRow ? `${taggedRow.getCell(5).value} / ${taggedRow.getCell(6).value}` : '未找到该行'
+    !!taggedRow && taggedRow.getCell(6).value === '旗子' && taggedRow.getCell(7).value === '#DC2626',
+    taggedRow ? `${taggedRow.getCell(6).value} / ${taggedRow.getCell(7).value}` : '未找到该行'
+  );
+  check(
+    '事项明细标注父事项',
+    !!subRow && subRow.getCell(2).value === '第一条测试事项',
+    subRow ? String(subRow.getCell(2).value) : '未找到子事项行'
   );
   check(
     '事项明细导出最新进展与条数',
     !!editedRow &&
-      String(editedRow.getCell(9).value).includes('第二条进展') &&
-      editedRow.getCell(10).value === 1,
-    editedRow ? `latest=${editedRow.getCell(9).value} count=${editedRow.getCell(10).value}` : '未找到该行'
+      String(editedRow.getCell(10).value).includes('第二条进展') &&
+      editedRow.getCell(11).value === 1,
+    editedRow ? `latest=${editedRow.getCell(10).value} count=${editedRow.getCell(11).value}` : '未找到该行'
   );
 
   const statusValues = new Set();
   detail.eachRow((row, index) => {
-    if (index > 1) statusValues.add(row.getCell(3).value);
+    if (index > 1) statusValues.add(row.getCell(4).value);
   });
   check('事项明细状态列取值为 已完成/未完成', [...statusValues].every((v) => ['已完成', '未完成'].includes(v)));
 
@@ -296,6 +323,7 @@ async function main() {
     briefRes.status === 200 && (briefRes.headers.get('content-type') || '').includes('text/markdown')
   );
   check('简报含期间、统计与项目', briefText.startsWith('# 周报') && briefText.includes('冒烟测试项目') && briefText.includes('整体情况'));
+  check('简报体现子事项计数', briefText.includes('（子事项 0/1）'), '未找到子事项标记');
   check(
     '简报带中文文件名',
     (briefRes.headers.get('content-disposition') || '').includes("filename*=UTF-8''")
@@ -384,7 +412,11 @@ async function main() {
 
   /* 10. 清除已完成 */
   const cleared = await call('POST', `/api/projects/${projectId}/clear-completed`);
-  check('清除已完成事项', cleared.status === 200 && cleared.data.removed === 2);
+  check(
+    '清除已完成事项（含子事项）',
+    cleared.status === 200 && cleared.data.removed === 3,
+    String(cleared.data.removed)
+  );
 
   /* 10. 清理 */
   const del = await call('DELETE', `/api/projects/${projectId}`);

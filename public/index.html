@@ -21,7 +21,7 @@
           </svg>
         </span>
         <div class="brand-text">
-          <h1>待办清单<span class="version">v1.6.0</span></h1>
+          <h1>待办清单<span class="version">v1.7.0</span></h1>
           <p id="date-line">加载中…</p>
         </div>
       </div>
@@ -196,6 +196,18 @@
           <span class="field-label">备注</span>
           <textarea id="t-note" rows="2" maxlength="1000" placeholder="补充说明、链接、验收标准…"></textarea>
         </label>
+
+        <section class="comment-block" id="t-sub-block">
+          <div class="comment-head">
+            <span class="field-label">子事项</span>
+            <span class="count-badge" id="t-sub-count">0</span>
+          </div>
+          <div class="subtask-list" id="t-sub-list"></div>
+          <div class="subtask-compose">
+            <input id="t-sub-input" type="text" maxlength="200" placeholder="添加子事项，回车保存" />
+            <button type="button" class="btn btn-primary" id="t-sub-add">添加</button>
+          </div>
+        </section>
 
         <section class="comment-block">
           <div class="comment-head">
