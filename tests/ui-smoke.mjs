@@ -8,6 +8,10 @@ const CDP_PORT = process.env.CDP_PORT || 9222;
 const APP_URL = process.env.APP_URL || 'http://127.0.0.1:3100/';
 const API_BASE = process.env.API_BASE || 'http://127.0.0.1:3100';
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 let passed = 0;
 let failed = 0;
 function check(name, ok, detail = '') {
@@ -97,6 +101,13 @@ async function main() {
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Page.enable');
+
+  // 允许下载，避免无头环境下 blob 下载报「下载被拦截」
+  const downloadDir = path.join(os.tmpdir(), 'mytodo-downloads');
+  fs.mkdirSync(downloadDir, { recursive: true });
+  const dl = await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
+  if (dl && dl.error) console.warn(`  下载目录未启用：${dl.error.message}`);
+
   await send('Page.navigate', { url: APP_URL });
 
   /* 1. 首屏（只读检查，不触碰已有数据） */
@@ -389,6 +400,30 @@ async function main() {
   /* 7. 导出接口在页面上下文可用 */
   const exportStatus = await evaluate(`fetch('/api/export.xlsx').then((r) => r.status)`);
   check('页面内可直接请求导出接口', exportStatus === 200, String(exportStatus));
+
+  /* 7.5 报告中心 */
+  await evaluate(`document.getElementById('report-btn').click()`);
+  check('点击「报告」打开报告中心', (await waitFor(() => evaluate('document.getElementById("report-dialog").open'))) === true);
+
+  const styleCards = await evaluate('document.querySelectorAll("#report-styles .report-card").length');
+  check('提供 3 种报告风格', styleCards === 3, String(styleCards));
+
+  const scopeOptions = await evaluate('document.getElementById("report-scope").options.length');
+  check('报告范围可选项目', scopeOptions >= 2, String(scopeOptions));
+
+  await evaluate(`(() => {
+    document.getElementById('report-period').value = 'month';
+    document.querySelector('#report-styles .report-card[data-style="brief"]').click();
+    return true;
+  })()`);
+
+  const reportToast = await waitFor(async () => {
+    const text = await evaluate('document.getElementById("toast").textContent');
+    return text.includes('已生成') ? text : null;
+  });
+  check('生成月报后提示已生成', /已生成.+月报.+\.md/.test(reportToast), reportToast);
+
+  await evaluate('document.getElementById("report-dialog").close()');
 
   /* 8. 无 JS 运行时错误 */
   check('页面无未捕获 JS 异常', consoleErrors.length === 0, consoleErrors.join(' | '));

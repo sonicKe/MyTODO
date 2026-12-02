@@ -21,7 +21,7 @@
           </svg>
         </span>
         <div class="brand-text">
-          <h1>待办清单<span class="version">v1.2.1</span></h1>
+          <h1>待办清单<span class="version">v1.5.0</span></h1>
           <p id="date-line">加载中…</p>
         </div>
       </div>
@@ -34,6 +34,15 @@
           </svg>
           <input id="search" type="search" placeholder="搜索项目或事项…" autocomplete="off" aria-label="搜索项目或事项" />
         </label>
+
+        <button id="report-btn" class="btn btn-ghost" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 3.5h8l4 4v13H6z" />
+            <path d="M14 3.6v4h4" />
+            <path d="M9 12h6M9 15.5h6" />
+          </svg>
+          报告
+        </button>
 
         <button id="export-btn" class="btn btn-ghost" type="button">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -105,6 +114,47 @@
           <button type="submit" class="btn btn-primary" id="p-submit">创建</button>
         </div>
       </form>
+    </dialog>
+
+    <!-- 报告弹窗 -->
+    <dialog id="report-dialog" class="dialog dialog-wide">
+      <div class="report-panel">
+        <h3>生成报告</h3>
+        <p class="dialog-hint">周报从本周一算起，月报从当月 1 号算起；选择期间与范围后，挑一种风格下载。</p>
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">期间</span>
+            <select id="report-period">
+              <option value="week">周报（本周一 ~ 今天）</option>
+              <option value="month">月报（本月 1 号 ~ 今天）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">范围</span>
+            <select id="report-scope"></select>
+          </label>
+        </div>
+        <div class="report-styles" id="report-styles">
+          <button type="button" class="report-card" data-style="brief">
+            <span class="report-title">简报</span>
+            <span class="report-desc">Markdown 纯文本：整体情况 + 分项目要点 + 本期进展，适合贴邮件或 IM</span>
+            <span class="report-ext">.md</span>
+          </button>
+          <button type="button" class="report-card" data-style="ledger">
+            <span class="report-title">台账</span>
+            <span class="report-desc">Excel 四张表：报告概览 / 项目台账 / 事项台账 / 进展流水</span>
+            <span class="report-ext">.xlsx</span>
+          </button>
+          <button type="button" class="report-card" data-style="board">
+            <span class="report-title">看板</span>
+            <span class="report-desc">单页 HTML：统计卡片 + 项目进度 + 进展时间线，可打印为 PDF</span>
+            <span class="report-ext">.html</span>
+          </button>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-ghost" data-close>关闭</button>
+        </div>
+      </div>
     </dialog>
 
     <!-- 事项弹窗 -->

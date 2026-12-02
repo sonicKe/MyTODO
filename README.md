@@ -2,7 +2,7 @@
 
 一个两级结构的 TODO 应用：**项目 → 事项**。左侧选项目，右侧管事项；改动即时写入 SQLite，一键导出 Excel。
 
-> 当前版本 **v1.2.1**（2026-12-02）· 需求基线见 [docs/需求规格说明书-v1.2.md](docs/需求规格说明书-v1.2.md)
+> 当前版本 **v1.5.0**（2026-12-02）· 需求基线见 [docs/需求规格说明书-v1.5.md](docs/需求规格说明书-v1.5.md)
 
 ![界面预览](docs/preview.png)
 
@@ -30,6 +30,14 @@
 - 每次改动立即落库，侧栏显示「已自动保存 · 时:分:秒」
 - 导出 Excel：`项目总览`（含进度来源、主题色、合计行公式）+ `事项明细`（含标签、颜色、最新进展、进展条数）+ `进展明细`（一条进展一行，带时间戳、完整不截断），均带表头样式、冻结首行、自动筛选
 - 多标签页 / 多设备同时打开时，每 30 秒自动同步一次
+
+**报告（周报 / 月报）**
+
+- 顶栏「报告」：选期间（本周一 ~ 今天 / 本月 1 号 ~ 今天）与范围（全部项目 / 单个项目）
+- 三种风格一键生成下载：
+  - **简报** `.md`：整体情况 + 分项目要点 + 本期进展 + 需要关注，适合贴邮件 / IM
+  - **台账** `.xlsx`：报告概览 / 项目台账 / 事项台账 / 进展流水 四张表
+  - **看板** `.html`：统计卡片 + 项目进度条 + 进展时间线，浏览器打开后可「打印 → 另存为 PDF」
 
 ## 快速开始
 
@@ -71,7 +79,8 @@ TODO/
 ├─ server.mjs              HTTP 服务：静态资源 + REST API + Excel 导出
 ├─ lib/
 │  ├─ db.mjs               SQLite 建表、校验、CRUD 与统计汇总
-│  └─ excel.mjs            exceljs 生成双工作表工作簿
+│  ├─ excel.mjs            exceljs 生成双工作表工作簿
+│  └─ report.mjs           周报/月报：3 种风格（md / xlsx / html）
 ├─ public/
 │  ├─ index.html           页面骨架
 │  ├─ styles.css           样式（含暗色模式、响应式）
@@ -137,6 +146,7 @@ projects 1 ──── N tasks 1 ──── N task_comments      (外键级�
 | POST | `/api/projects/:id/reopen` | 项目状态回到进行中 |
 | POST | `/api/projects/:id/clear-completed` | 清除该项目已完成事项 |
 | GET | `/api/export.xlsx` | 下载 Excel（`Content-Disposition` 带中文文件名） |
+| GET | `/api/report?style=brief\|ledger\|board&period=week\|month&project=<id>` | 生成报告：简报 `.md` / 台账 `.xlsx` / 看板 `.html` |
 
 校验失败统一返回 `4xx` + `{ "error": "中文原因" }`。
 
@@ -163,6 +173,7 @@ npm run test:ui               # 另开一个终端
 - [需求规格说明书 v1.0](docs/需求规格说明书-v1.0.md)：1.0 冻结基线
 - [需求规格说明书 v1.1](docs/需求规格说明书-v1.1.md)：1.1 增量规格 + 全量功能清单
 - [需求规格说明书 v1.2](docs/需求规格说明书-v1.2.md)：1.2 项目主题色 + 事项标签/颜色
+- [需求规格说明书 v1.5](docs/需求规格说明书-v1.5.md)：1.5 周报/月报三种风格
 - [更新日志](CHANGELOG.md)
 - 版本归档：本地执行 `npm run archive` 生成 `archive/MyTODO-v<版本>.zip`（构建产物，不入库）
 

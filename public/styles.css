@@ -1671,3 +1671,82 @@ textarea {
 .task-item:hover::before {
   opacity: 1;
 }
+
+/* =========================================================
+   v1.5：报告中心（3 种风格）
+   ========================================================= */
+
+.report-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.report-panel h3 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.report-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.report-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s, box-shadow 0.15s;
+}
+
+.report-card:hover {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 10px 24px -18px rgba(16, 24, 40, 0.5);
+  transform: translateY(-1px);
+}
+
+.report-card:active {
+  transform: translateY(0);
+}
+
+.report-title {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.report-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.report-ext {
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.report-card.is-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .report-styles {
+    grid-template-columns: 1fr;
+  }
+}

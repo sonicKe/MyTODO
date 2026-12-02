@@ -26,6 +26,7 @@ import {
   DB_FILE,
 } from './lib/db.mjs';
 import { buildWorkbook } from './lib/excel.mjs';
+import { buildReport, REPORT_STYLES } from './lib/report.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -138,6 +139,10 @@ async function handleApi(req, res, url, pathname) {
     return exportXlsx(res);
   }
 
+  if (pathname === '/api/report' && method === 'GET') {
+    return generateReport(res, url);
+  }
+
   if (pathname === '/api/projects' && method === 'POST') {
     return sendJSON(res, 201, createProject(await readJson(req)));
   }
@@ -188,6 +193,35 @@ async function handleApi(req, res, url, pathname) {
   }
 
   throw new HttpError(404, `接口不存在：${method} ${url.pathname}`);
+}
+
+/* ---------------- 报告生成 ---------------- */
+
+async function generateReport(res, url) {
+  const style = url.searchParams.get('style') || 'brief';
+  const period = url.searchParams.get('period') || 'week';
+  const projectRaw = url.searchParams.get('project');
+  const scope = projectRaw && projectRaw !== 'all' ? Number(projectRaw) : null;
+
+  if (!REPORT_STYLES.includes(style)) throw new HttpError(400, '无效的报告风格');
+  if (!['week', 'month'].includes(period)) throw new HttpError(400, '无效的期间（week / month）');
+  if (scope !== null && !Number.isInteger(scope)) throw new HttpError(400, '无效的项目 id');
+
+  const state = getState();
+  if (scope !== null && !state.projects.some((p) => p.id === scope)) {
+    throw new HttpError(404, '项目不存在');
+  }
+
+  const { buffer, mime, filename } = await buildReport(state, { style, period, projectId: scope });
+  const stamp = new Date().toISOString().slice(0, 10);
+  const asciiName = `report-${style}-${stamp}.${filename.split('.').pop()}`;
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    'Content-Length': buffer.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(buffer);
 }
 
 /* ---------------- 服务器 ---------------- */

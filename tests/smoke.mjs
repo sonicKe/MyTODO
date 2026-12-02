@@ -287,7 +287,56 @@ async function main() {
   );
   console.log(`  导出文件：${outFile}（${(buffer.length / 1024).toFixed(1)} KB）`);
 
-  /* 9. 清除已完成 */
+  /* 9. 报告生成（3 风格 × 2 期间） */
+  const briefRes = await fetch(`${BASE}/api/report?style=brief&period=week`);
+  const briefText = await briefRes.text();
+  check(
+    '简报返回 Markdown',
+    briefRes.status === 200 && (briefRes.headers.get('content-type') || '').includes('text/markdown')
+  );
+  check('简报含期间、统计与项目', briefText.startsWith('# 周报') && briefText.includes('冒烟测试项目') && briefText.includes('整体情况'));
+  check(
+    '简报带中文文件名',
+    (briefRes.headers.get('content-disposition') || '').includes("filename*=UTF-8''")
+  );
+
+  const monthRes = await fetch(`${BASE}/api/report?style=brief&period=month`);
+  const monthText = await monthRes.text();
+  check('月报措辞与起始日正确', monthText.startsWith('# 月报') && monthText.includes('本月'));
+
+  const ledgerRes = await fetch(`${BASE}/api/report?style=ledger&period=week&project=${projectId}`);
+  const ledgerBuf = Buffer.from(await ledgerRes.arrayBuffer());
+  const ledgerBook = new ExcelJS.Workbook();
+  await ledgerBook.xlsx.load(ledgerBuf);
+  check(
+    '台账包含四张工作表',
+    ['报告概览', '项目台账', '事项台账', '进展流水'].every((name) => !!ledgerBook.getWorksheet(name))
+  );
+  check(
+    '台账按项目范围过滤',
+    ledgerBook.getWorksheet('项目台账').rowCount === 2,
+    String(ledgerBook.getWorksheet('项目台账').rowCount)
+  );
+
+  const boardRes = await fetch(`${BASE}/api/report?style=board&period=week`);
+  const boardHtml = await boardRes.text();
+  check(
+    '看板为可打印 HTML 且含统计与项目',
+    boardRes.status === 200 &&
+      boardHtml.includes('<!DOCTYPE html>') &&
+      boardHtml.includes('class="stat"') &&
+      boardHtml.includes('冒烟测试项目') &&
+      boardHtml.includes('打印')
+  );
+
+  const badStyle = await fetch(`${BASE}/api/report?style=nope&period=week`);
+  check('非法报告风格返回 400', badStyle.status === 400);
+  const badPeriod = await fetch(`${BASE}/api/report?style=brief&period=year`);
+  check('非法期间返回 400', badPeriod.status === 400);
+  const badScope = await fetch(`${BASE}/api/report?style=brief&project=999999`);
+  check('不存在的项目返回 404', badScope.status === 404);
+
+  /* 10. 清除已完成 */
   const cleared = await call('POST', `/api/projects/${projectId}/clear-completed`);
   check('清除已完成事项', cleared.status === 200 && cleared.data.removed === 2);
 

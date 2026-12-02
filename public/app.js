@@ -146,6 +146,7 @@ const el = {
   dateLine: document.getElementById('date-line'),
   search: document.getElementById('search'),
   exportBtn: document.getElementById('export-btn'),
+  reportBtn: document.getElementById('report-btn'),
   newProjectBtn: document.getElementById('new-project-btn'),
   projectList: document.getElementById('project-list'),
   projectCount: document.getElementById('project-count'),
@@ -183,6 +184,10 @@ const el = {
   progressNumber: document.getElementById('progress-number'),
   progressPresets: document.getElementById('progress-presets'),
   progressAuto: document.getElementById('progress-auto'),
+  reportDialog: document.getElementById('report-dialog'),
+  reportPeriod: document.getElementById('report-period'),
+  reportScope: document.getElementById('report-scope'),
+  reportStyles: document.getElementById('report-styles'),
 };
 
 /** 内容区内部元素引用（随项目切换重建） */
@@ -1286,6 +1291,62 @@ async function resetProgressAuto() {
   );
 }
 
+/* ---------------- 报告（3 种风格） ---------------- */
+
+function openReportDialog() {
+  const options = [h('option', { value: 'all', text: '全部项目' })];
+  for (const project of state.projects) {
+    options.push(h('option', { value: String(project.id), text: project.name }));
+  }
+  el.reportScope.replaceChildren(...options);
+
+  const current = currentProject();
+  el.reportScope.value = current ? String(current.id) : 'all';
+  el.reportDialog.showModal();
+}
+
+async function downloadReport(style, card) {
+  const params = new URLSearchParams({ style, period: el.reportPeriod.value });
+  const scope = el.reportScope.value;
+  if (scope && scope !== 'all') params.set('project', scope);
+
+  if (card) card.classList.add('is-busy');
+  setBusy(true);
+  try {
+    const res = await fetch(`/api/report?${params.toString()}`);
+    if (!res.ok) {
+      let message = `生成失败（${res.status}）`;
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
+    }
+
+    const blob = await res.blob();
+    const filename =
+      filenameFromDisposition(res.headers.get('Content-Disposition')) || `报告-${Date.now()}`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    markSaved();
+    toast(`已生成 ${filename}`);
+  } catch (err) {
+    markFailed();
+    toast(err.message || '生成失败', 'error');
+  } finally {
+    if (card) card.classList.remove('is-busy');
+    el.saveState.classList.remove('is-saving');
+  }
+}
+
 /* ---------------- 导出 Excel ---------------- */
 
 function filenameFromDisposition(disposition) {
@@ -1362,6 +1423,11 @@ function bindEvents() {
 
   el.newProjectBtn.addEventListener('click', () => openProjectDialog(null));
   el.exportBtn.addEventListener('click', exportExcel);
+  el.reportBtn.addEventListener('click', openReportDialog);
+  el.reportStyles.addEventListener('click', (event) => {
+    const card = event.target.closest('.report-card');
+    if (card) downloadReport(card.dataset.style, card);
+  });
 
   document.addEventListener('keydown', (event) => {
     if (event.key === '/' && !isTypingTarget(event.target)) {
@@ -1396,7 +1462,7 @@ function bindEvents() {
     }
   });
 
-  for (const dialog of [el.projectDialog, el.taskDialog, el.progressDialog]) {
+  for (const dialog of [el.projectDialog, el.taskDialog, el.progressDialog, el.reportDialog]) {
     for (const closeBtn of dialog.querySelectorAll('[data-close]')) {
       closeBtn.addEventListener('click', () => dialog.close());
     }
