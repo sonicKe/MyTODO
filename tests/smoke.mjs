@@ -108,6 +108,31 @@ async function main() {
   });
   check('子事项下不能再建子事项', badThird.status === 400);
 
+  /* 3.6 TOP3 重点 */
+  const topA = await call('PATCH', `/api/tasks/${task2.data.id}`, { top_rank: 1 });
+  const topB = await call('PATCH', `/api/tasks/${task1.data.id}`, { top_rank: 2 });
+  check('标记 TOP1 / TOP2', topA.data.top_rank === 1 && topB.data.top_rank === 2);
+
+  const badTop = await call('PATCH', `/api/tasks/${task2.data.id}`, { top_rank: 4 });
+  check('TOP 名次越界返回 400', badTop.status === 400);
+
+  const subTop = await call('PATCH', `/api/tasks/${sub.data.id}`, { top_rank: 3 });
+  check('子事项不能标记 TOP3', subTop.status === 400);
+
+  const takeover = await call('PATCH', `/api/tasks/${task1.data.id}`, { top_rank: 1 });
+  const stateTop = await call('GET', '/api/state');
+  const rank1 = stateTop.data.tasks.filter((t) => t.top_rank === 1);
+  check(
+    '同名次自动顶替且唯一',
+    takeover.status === 200 && rank1.length === 1 && rank1[0].id === task1.data.id
+  );
+
+  const topCleared = await call('PATCH', `/api/tasks/${task1.data.id}`, { top_rank: null });
+  check('取消 TOP3', topCleared.status === 200 && topCleared.data.top_rank === null);
+
+  // 报告里需要一个 TOP1，供简报断言
+  await call('PATCH', `/api/tasks/${task2.data.id}`, { top_rank: 1 });
+
   let state = await call('GET', '/api/state');
   let project = state.data.projects.find((p) => p.id === projectId);
   check('新项目事项统计正确', project.total === 2 && project.done === 0 && project.progress === 0);
@@ -323,7 +348,8 @@ async function main() {
     briefRes.status === 200 && (briefRes.headers.get('content-type') || '').includes('text/markdown')
   );
   check('简报含期间、统计与项目', briefText.startsWith('# 周报') && briefText.includes('冒烟测试项目') && briefText.includes('整体情况'));
-  check('简报体现子事项计数', briefText.includes('（子事项 0/1）'), '未找到子事项标记');
+  check('简报体现子事项计数', /（子事项 \d\/1）/.test(briefText), '未找到子事项标记');
+  check('简报包含 TOP3 章节', briefText.includes('TOP3 重点') && briefText.includes('#1'));
   check(
     '简报带中文文件名',
     (briefRes.headers.get('content-disposition') || '').includes("filename*=UTF-8''")

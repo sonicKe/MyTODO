@@ -401,6 +401,35 @@ async function main() {
     (await waitFor(() => evaluate('document.querySelectorAll(".task-item.is-sub").length === 1'))) === true
   );
 
+  /* 5.8 TOP3 */
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    li.querySelector('.icon-btn[aria-label="标记为 TOP3"]').click();
+    return true;
+  })()`);
+
+  check(
+    'TOP3 栏出现并显示该事项',
+    await waitFor(async () => {
+      const hidden = await evaluate('document.getElementById("top3-bar").hidden');
+      if (hidden) return '';
+      const title = await evaluate('document.querySelector(".top3-card .top3-title")?.textContent || ""');
+      return title === taskTitle ? title : '';
+    })
+  );
+
+  const topInDb = await evaluate(`fetch('/api/state').then((r) => r.json()).then((s) => {
+    const t = s.tasks.find((x) => x.title === ${JSON.stringify(taskTitle)});
+    return t ? t.top_rank : null;
+  })`);
+  check('TOP3 名次已落库', topInDb === 1, String(topInDb));
+
+  await evaluate('document.querySelector(".top3-card .top3-remove").click()');
+  check(
+    '取消后 TOP3 栏隐藏',
+    (await waitFor(() => evaluate('document.getElementById("top3-bar").hidden === true'))) === true
+  );
+
   /* 6. 手动进度：设为 60% 再恢复自动 */
   await evaluate('document.querySelector(".ph-progress .link-tiny").click()');
   check('打开进度弹窗', (await waitFor(() => evaluate('document.getElementById("progress-dialog").open'))) === true);

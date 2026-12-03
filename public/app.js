@@ -120,6 +120,7 @@ function projectThemeColor(project) {
 const ICON = {
   edit: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18 10a2.83 2.83 0 0 0-4-4L4 16v4Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V4.8h5V7"/><path d="M6.5 7l.9 13h9.2l.9-13"/></svg>',
+  star: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"><path d="M12 3.4l2.7 5.5 6 .9-4.35 4.24 1.03 6L12 17.2l-5.38 2.84 1.03-6L3.3 9.8l6-.9z"/></svg>',
   inbox: '<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v9l-3.5 4h-9L4 15V6Z"/><path d="M4 13h4l1.2 2h5.6L16 13h4"/></svg>',
   folder: '<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8A1.5 1.5 0 0 1 20.5 10v7A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17V7.5Z"/></svg>',
   alert: '<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 8v5"/><circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8.2"/></svg>',
@@ -194,6 +195,8 @@ const el = {
   reportPeriod: document.getElementById('report-period'),
   reportScope: document.getElementById('report-scope'),
   reportStyles: document.getElementById('report-styles'),
+  top3Bar: document.getElementById('top3-bar'),
+  top3List: document.getElementById('top3-list'),
 };
 
 /** 内容区内部元素引用（随项目切换重建） */
@@ -430,6 +433,7 @@ function render() {
   renderDateLine();
   renderSidebar();
   renderContent();
+  renderTop3();
 }
 
 function renderDateLine() {
@@ -505,8 +509,86 @@ function projectItem(project) {
   return li;
 }
 
-function selectProject(id) {
-  if (state.selectedId === id) return;
+/* ---------------- TOP3 重点 ---------------- */
+
+function renderTop3() {
+  const list = state.tasks
+    .filter((task) => task.top_rank)
+    .sort((a, b) => a.top_rank - b.top_rank);
+
+  el.top3Bar.hidden = list.length === 0;
+  if (!list.length) {
+    el.top3List.replaceChildren();
+    return;
+  }
+
+  el.top3List.replaceChildren(
+    ...list.map((task) => {
+      const project = state.projects.find((p) => p.id === task.project_id);
+      const card = h(
+        'div',
+        {
+          class: 'top3-card',
+          role: 'button',
+          tabindex: '0',
+          title: '点击切换到所属项目',
+          onClick: () => {
+            if (project) selectProject(project.id);
+          },
+        },
+        h('span', { class: 'top3-rank', text: `#${task.top_rank}` }),
+        h(
+          'span',
+          { class: 'top3-body' },
+          h('span', { class: 'top3-title', text: task.title }),
+          h('span', { class: 'top3-proj', text: project ? project.name : '未知项目' })
+        ),
+        h('button', {
+          class: 'top3-remove',
+          type: 'button',
+          'aria-label': '取消 TOP3',
+          title: '取消 TOP3',
+          text: '✕',
+          onClick: (event) => {
+            event.stopPropagation();
+            toggleTop(task);
+          },
+        })
+      );
+      card.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          if (project) selectProject(project.id);
+        }
+      });
+      return card;
+    })
+  );
+}
+
+async function toggleTop(task) {
+  if (task.top_rank) {
+    await mutate(
+      () => api(`/api/tasks/${task.id}`, { method: 'PATCH', body: { top_rank: null } }),
+      '已取消 TOP3'
+    );
+    return;
+  }
+
+  const used = new Set(state.tasks.filter((t) => t.top_rank).map((t) => t.top_rank));
+  const free = [1, 2, 3].find((rank) => !used.has(rank));
+  if (!free) {
+    toast('TOP3 已满，先取消一个再标记', 'error');
+    return;
+  }
+
+  await mutate(
+    () => api(`/api/tasks/${task.id}`, { method: 'PATCH', body: { top_rank: free } }),
+    `已标记为 TOP${free}`
+  );
+}
+
+function selectProject(id) {  if (state.selectedId === id) return;
   state.selectedId = id;
   state.shellFor = null;
   storageSet('todo.selectedProject', String(id));
@@ -914,9 +996,22 @@ function taskItem(task, opts = {}) {
     );
   }
 
-  const actions = h(
-    'div',
-    { class: 'task-actions' },
+  const actions = h('div', { class: 'task-actions' });
+  if (!opts.isSub) {
+    actions.append(
+      h('button', {
+        class: `icon-btn${task.top_rank ? ' is-top' : ''}`,
+        type: 'button',
+        title: task.top_rank ? `TOP${task.top_rank} · 点击取消` : '标记为 TOP3',
+        'aria-label': '标记为 TOP3',
+        onClick: (event) => {
+          event.stopPropagation();
+          toggleTop(task);
+        },
+      }, svgIcon('star'))
+    );
+  }
+  actions.append(
     h('button', {
       class: 'icon-btn',
       type: 'button',
