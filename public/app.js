@@ -136,6 +136,7 @@ const state = {
   projects: [],
   tasks: [],
   comments: [],
+  attachments: [],
   selectedId: readNumber(storageGet('todo.selectedProject')),
   filter: 'all',
   query: '',
@@ -184,6 +185,11 @@ const el = {
   tSubCount: document.getElementById('t-sub-count'),
   tSubInput: document.getElementById('t-sub-input'),
   tSubAdd: document.getElementById('t-sub-add'),
+  pAttach: document.getElementById('p-attach'),
+  tAttach: document.getElementById('t-attach'),
+  tCommentAttach: document.getElementById('t-comment-attach'),
+  lightbox: document.getElementById('lightbox'),
+  lightboxImg: document.getElementById('lightbox-img'),
   progressDialog: document.getElementById('progress-dialog'),
   progressForm: document.getElementById('progress-form'),
   progressHint: document.getElementById('progress-hint'),
@@ -195,8 +201,6 @@ const el = {
   reportPeriod: document.getElementById('report-period'),
   reportScope: document.getElementById('report-scope'),
   reportStyles: document.getElementById('report-styles'),
-  top3Bar: document.getElementById('top3-bar'),
-  top3List: document.getElementById('top3-list'),
 };
 
 /** 内容区内部元素引用（随项目切换重建） */
@@ -381,6 +385,7 @@ async function refresh() {
     state.projects = data.projects;
     state.tasks = data.tasks;
     state.comments = data.comments || [];
+    state.attachments = data.attachments || [];
     state.connection = 'ok';
 
     if (!state.projects.some((p) => p.id === state.selectedId)) {
@@ -433,7 +438,6 @@ function render() {
   renderDateLine();
   renderSidebar();
   renderContent();
-  renderTop3();
 }
 
 function renderDateLine() {
@@ -510,61 +514,6 @@ function projectItem(project) {
 }
 
 /* ---------------- TOP3 重点 ---------------- */
-
-function renderTop3() {
-  const list = state.tasks
-    .filter((task) => task.top_rank)
-    .sort((a, b) => a.top_rank - b.top_rank);
-
-  el.top3Bar.hidden = list.length === 0;
-  if (!list.length) {
-    el.top3List.replaceChildren();
-    return;
-  }
-
-  el.top3List.replaceChildren(
-    ...list.map((task) => {
-      const project = state.projects.find((p) => p.id === task.project_id);
-      const card = h(
-        'div',
-        {
-          class: 'top3-card',
-          role: 'button',
-          tabindex: '0',
-          title: '点击切换到所属项目',
-          onClick: () => {
-            if (project) selectProject(project.id);
-          },
-        },
-        h('span', { class: 'top3-rank', text: `#${task.top_rank}` }),
-        h(
-          'span',
-          { class: 'top3-body' },
-          h('span', { class: 'top3-title', text: task.title }),
-          h('span', { class: 'top3-proj', text: project ? project.name : '未知项目' })
-        ),
-        h('button', {
-          class: 'top3-remove',
-          type: 'button',
-          'aria-label': '取消 TOP3',
-          title: '取消 TOP3',
-          text: '✕',
-          onClick: (event) => {
-            event.stopPropagation();
-            toggleTop(task);
-          },
-        })
-      );
-      card.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          if (project) selectProject(project.id);
-        }
-      });
-      return card;
-    })
-  );
-}
 
 async function toggleTop(task) {
   if (task.top_rank) {
@@ -669,6 +618,7 @@ function buildShell(project) {
   ui.name = h('h2');
   ui.pill = h('span', { class: 'status-pill' });
   ui.desc = h('p', { class: 'ph-desc' });
+  ui.headerImages = h('div', { class: 'header-images', hidden: true });
   ui.dueItem = h('span', { class: 'meta-item' });
   ui.updatedItem = h('span', { class: 'meta-item' });
   ui.bar = h('div', { class: 'progress-fill' });
@@ -701,6 +651,7 @@ function buildShell(project) {
       { class: 'ph-left' },
       h('div', { class: 'ph-title-row' }, ui.name, ui.pill),
       ui.desc,
+      ui.headerImages,
       h('div', { class: 'ph-meta' }, ui.dueItem, ui.updatedItem)
     ),
     h(
@@ -758,11 +709,19 @@ function buildShell(project) {
     }
   });
 
+  ui.composerAttach = h('div', { class: 'attach-strip', hidden: true });
+  composerPending = [];
+  bindPasteUpload(ui.taskInput, () => ({ project_id: project.id }), async (asset) => {
+    composerPending.push(asset);
+    syncComposerAttach();
+  });
+
   const composer = h(
     'section',
     { class: 'composer', 'aria-label': '添加事项' },
     h('div', { class: 'composer-main' }, ui.taskInput, addBtn),
-    h('div', { class: 'composer-meta' }, ui.taskTag, ui.taskPriority, ui.taskDue, ui.taskNote)
+    h('div', { class: 'composer-meta' }, ui.taskTag, ui.taskPriority, ui.taskDue, ui.taskNote),
+    ui.composerAttach
   );
 
   /* --- 筛选 --- */
@@ -813,6 +772,19 @@ function updateHeader(project) {
   ui.pill.className = `status-pill ${meta.className === 'is-todo' ? '' : meta.className}`;
   ui.desc.textContent = project.description || '';
   ui.desc.hidden = !project.description;
+
+  const projectAssets = attachmentsForProject(project.id);
+  ui.headerImages.hidden = projectAssets.length === 0;
+  ui.headerImages.replaceChildren(
+    ...projectAssets.map((asset) =>
+      h('img', {
+        src: `/uploads/${asset.path}`,
+        alt: '项目图片',
+        loading: 'lazy',
+        onClick: () => openLightbox(`/uploads/${asset.path}`),
+      })
+    )
+  );
 
   if (project.due_date) {
     const cls = dueClass(project.due_date, project.status === 'done');
@@ -879,9 +851,13 @@ function updateTasks(project) {
     const kids = children.get(task.id) || [];
     return matches(task) || kids.some(matches);
   });
-  visibleTops.sort(
-    (a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order || a.id - b.id
-  );
+  // TOP3 排在最前（按名次），其余保持「未完成在前、创建顺序」
+  visibleTops.sort((a, b) => {
+    const rankA = a.top_rank || 99;
+    const rankB = b.top_rank || 99;
+    if (rankA !== rankB) return rankA - rankB;
+    return Number(a.done) - Number(b.done) || a.sort_order - b.sort_order || a.id - b.id;
+  });
 
   const rows = [];
   for (const task of visibleTops) {
@@ -941,6 +917,13 @@ function taskItem(task, opts = {}) {
   if (task.note) {
     chips.append(h('span', { class: 'chip chip-note', text: '备注' }));
   }
+  if (task.top_rank) {
+    chips.prepend(h('span', { class: 'chip chip-top', text: `TOP${task.top_rank}` }));
+  }
+  const attachCount = taskAttachmentCount(task.id);
+  if (attachCount) {
+    chips.append(h('span', { class: 'attach-count', text: `📎 ${attachCount}` }));
+  }
   if (opts.isSub) {
     chips.append(h('span', { class: 'chip', text: '子事项' }));
   }
@@ -990,7 +973,7 @@ function taskItem(task, opts = {}) {
         'p',
         { class: 'task-comment', title: comments.length > 1 ? `共 ${comments.length} 条进展，双击查看全部` : latest.body },
         h('span', { class: 'comment-time', text: `进展 ${fmtDateTime(latest.created_at)}` }),
-        h('span', { class: 'comment-text', text: latest.body }),
+        h('span', { class: 'comment-text', text: latest.body || '（图片）' }),
         comments.length > 1 ? h('span', { class: 'comment-more', text: `+${comments.length - 1}` }) : null
       )
     );
@@ -1031,7 +1014,9 @@ function taskItem(task, opts = {}) {
   const li = h(
     'li',
     {
-      class: `task-item${task.done ? ' is-done' : ''}${opts.isSub ? ' is-sub' : ''}${opts.expanded ? ' is-open' : ''}`,
+      class: `task-item${task.done ? ' is-done' : ''}${opts.isSub ? ' is-sub' : ''}${opts.expanded ? ' is-open' : ''}${
+        task.top_rank ? ' is-top' : ''
+      }`,
       dataset: { id: task.id },
     },
     h('label', { class: 'check-wrap' }, checkbox, h('span', { class: 'check-visual' })),
@@ -1070,6 +1055,7 @@ async function addTask() {
     note: ui.taskNote.value.trim(),
     icon,
     color: icon ? TAG_ICONS[icon].color : null,
+    attachment_ids: composerPending.map((asset) => asset.id),
   };
 
   await mutate(() => api(`/api/projects/${project.id}/tasks`, { method: 'POST', body }));
@@ -1078,13 +1064,17 @@ async function addTask() {
   ui.taskDue.value = '';
   ui.taskPriority.value = 'medium';
   ui.taskTag.value = '';
+  composerPending = [];
+  syncComposerAttach();
   ui.taskInput.focus();
 }
 
 function toggleTask(taskId, done) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  const wasTop = Boolean(task && task.top_rank);
   mutate(
     () => api(`/api/tasks/${taskId}`, { method: 'PATCH', body: { done } }),
-    done ? '已标记完成' : '已恢复为未完成'
+    done ? (wasTop ? '已完成，已移出 TOP3' : '已标记完成') : '已恢复为未完成'
   );
 }
 
@@ -1317,6 +1307,9 @@ function openProjectDialog(projectId) {
   draftProjectColor = project ? project.color || null : null;
   buildSwatches(el.pColors, draftProjectColor, pickProjectColor);
 
+  projectPending = project ? attachmentsForProject(project.id) : [];
+  syncProjectAttach();
+
   el.projectDialog.showModal();
   el.pName.focus();
   el.pName.select();
@@ -1336,8 +1329,11 @@ function openTaskDialog(taskId) {
   draftTaskColor = task.color || null;
   buildIconGrid(el.tIcons, draftTaskIcon, pickTaskIcon);
   buildSwatches(el.tColors, draftTaskColor, pickTaskColor);
+  commentPending = [];
+  syncCommentAttach();
   renderDialogComments(task.id);
   renderDialogSubtasks(task);
+  syncTaskAttach(task);
   startCommentHint();
 
   el.taskDialog.showModal();
@@ -1360,6 +1356,7 @@ async function onProjectSubmit(event) {
     status: el.pStatus.value,
     due_date: el.pDue.value,
     color: draftProjectColor,
+    attachment_ids: projectPending.map((asset) => asset.id),
   };
   const targetId = editingProjectId;
   el.projectDialog.close();
@@ -1374,6 +1371,8 @@ async function onProjectSubmit(event) {
       storageSet('todo.selectedProject', String(created.id));
     }
   }, targetId ? '项目已更新' : '项目已创建');
+  projectPending = [];
+  syncProjectAttach();
 }
 
 async function onTaskSubmit(event) {
@@ -1449,7 +1448,21 @@ function renderDialogComments(taskId) {
             onClick: () => removeComment(comment.id),
           })
         ),
-        h('p', { class: 'comment-body', text: comment.body })
+        comment.body ? h('p', { class: 'comment-body', text: comment.body }) : null,
+        attachmentsForComment(comment.id).length
+          ? h(
+              'div',
+              { class: 'comment-images' },
+              ...attachmentsForComment(comment.id).map((asset) =>
+                h('img', {
+                  src: `/uploads/${asset.path}`,
+                  alt: '进展图片',
+                  loading: 'lazy',
+                  onClick: () => openLightbox(`/uploads/${asset.path}`),
+                })
+              )
+            )
+          : null
       )
     )
   );
@@ -1460,17 +1473,22 @@ async function addTaskComment() {
   if (!taskId) return;
 
   const body = el.tCommentInput.value.trim();
-  if (!body) {
+  if (!body && !commentPending.length) {
     el.tCommentInput.focus();
-    toast('先写点内容再保存', 'error');
+    toast('先写点内容或粘贴一张图片', 'error');
     return;
   }
 
   el.tCommentAdd.disabled = true;
   setBusy(true);
   try {
-    await api(`/api/tasks/${taskId}/comments`, { method: 'POST', body: { body } });
+    await api(`/api/tasks/${taskId}/comments`, {
+      method: 'POST',
+      body: { body, attachment_ids: commentPending.map((asset) => asset.id) },
+    });
     el.tCommentInput.value = '';
+    commentPending = [];
+    syncCommentAttach();
     await refresh(); // 同步列表中的「最新进展」
     if (el.taskDialog.open) renderDialogComments(taskId);
     updateCommentHint();
@@ -1601,6 +1619,159 @@ async function downloadReport(style, card) {
   }
 }
 
+/* ---------------- 图片附件 ---------------- */
+
+let composerPending = [];
+let projectPending = [];
+let commentPending = [];
+
+function attachmentsForTask(taskId) {
+  return state.attachments.filter((a) => a.task_id === taskId && !a.comment_id);
+}
+
+function attachmentsForComment(commentId) {
+  return state.attachments.filter((a) => a.comment_id === commentId);
+}
+
+function attachmentsForProject(projectId) {
+  return state.attachments.filter((a) => a.project_id === projectId && !a.task_id);
+}
+
+function taskAttachmentCount(taskId) {
+  return state.attachments.filter((a) => a.task_id === taskId).length;
+}
+
+function clipboardImages(event) {
+  const data = event.clipboardData;
+  if (!data) return [];
+  const files = [...(data.files || [])].filter((file) => file.type.startsWith('image/'));
+  if (files.length) return files;
+  return [...(data.items || [])]
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+}
+
+async function uploadImage(file, params = {}) {
+  const query = new URLSearchParams(params).toString();
+  const res = await fetch(`/api/attachments${query ? `?${query}` : ''}`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.error) || '图片上传失败');
+  return data;
+}
+
+function openLightbox(src) {
+  el.lightboxImg.src = src;
+  el.lightbox.hidden = false;
+}
+
+function closeLightbox() {
+  el.lightbox.hidden = true;
+  el.lightboxImg.removeAttribute('src');
+}
+
+function assetUrl(asset) {
+  return asset.path ? `/uploads/${asset.path}` : asset.url;
+}
+
+function renderAttachStrip(container, items, onRemove) {
+  container.hidden = items.length === 0;
+  container.replaceChildren(
+    ...items.map((asset) =>
+      h(
+        'div',
+        { class: 'attach-thumb' },
+        h('img', {
+          src: assetUrl(asset),
+          alt: '附件图片',
+          loading: 'lazy',
+          onClick: () => openLightbox(assetUrl(asset)),
+        }),
+        h('button', {
+          class: 'attach-del',
+          type: 'button',
+          text: '✕',
+          'aria-label': '删除图片',
+          onClick: () => onRemove(asset),
+        })
+      )
+    )
+  );
+}
+
+async function deleteAsset(asset) {
+  try {
+    await api(`/api/attachments/${asset.id}`, { method: 'DELETE' });
+  } catch {
+    /* 已被级联删除时忽略 */
+  }
+}
+
+function syncComposerAttach() {
+  if (!ui.composerAttach) return;
+  renderAttachStrip(ui.composerAttach, composerPending, async (asset) => {
+    composerPending = composerPending.filter((item) => item.id !== asset.id);
+    await deleteAsset(asset);
+    syncComposerAttach();
+  });
+}
+
+function syncProjectAttach() {
+  renderAttachStrip(el.pAttach, projectPending, async (asset) => {
+    projectPending = projectPending.filter((item) => item.id !== asset.id);
+    await deleteAsset(asset);
+    syncProjectAttach();
+  });
+}
+
+function syncCommentAttach() {
+  renderAttachStrip(el.tCommentAttach, commentPending, async (asset) => {
+    commentPending = commentPending.filter((item) => item.id !== asset.id);
+    await deleteAsset(asset);
+    syncCommentAttach();
+  });
+}
+
+function syncTaskAttach(task) {
+  const list = attachmentsForTask(task.id);
+  renderAttachStrip(el.tAttach, list, async (asset) => {
+    await deleteAsset(asset);
+    await refresh();
+    const fresh = state.tasks.find((t) => t.id === task.id);
+    if (fresh) syncTaskAttach(fresh);
+  });
+}
+
+function bindPasteUpload(target, getParams, onUploaded) {
+  target.addEventListener('paste', async (event) => {
+    const files = clipboardImages(event);
+    if (!files.length) return;
+    const params = getParams();
+    if (!params) {
+      toast('请先保存事项，再粘贴图片', 'error');
+      return;
+    }
+    event.preventDefault();
+    for (const file of files) {
+      try {
+        setBusy(true);
+        const asset = await uploadImage(file, params);
+        await onUploaded(asset);
+        markSaved();
+      } catch (err) {
+        markFailed();
+        toast(err.message || '图片上传失败', 'error');
+      } finally {
+        el.saveState.classList.remove('is-saving');
+      }
+    }
+  });
+}
+
 /* ---------------- 导出 Excel ---------------- */
 
 function filenameFromDisposition(disposition) {
@@ -1710,6 +1881,30 @@ function bindEvents() {
 
   el.tCommentAdd.addEventListener('click', addTaskComment);
   el.tSubAdd.addEventListener('click', addSubtask);
+
+  el.lightbox.addEventListener('click', closeLightbox);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !el.lightbox.hidden) closeLightbox();
+  });
+
+  bindPasteUpload(el.pDesc, () => (editingProjectId ? { project_id: editingProjectId } : {}), async (asset) => {
+    projectPending.push(asset);
+    syncProjectAttach();
+  });
+
+  bindPasteUpload(el.tNote, () => (editingTaskId ? { task_id: editingTaskId } : null), async (asset) => {
+    const taskId = editingTaskId;
+    await api(`/api/tasks/${taskId}`, { method: 'PATCH', body: { attachment_ids: [asset.id] } });
+    await refresh();
+    const fresh = state.tasks.find((t) => t.id === taskId);
+    if (fresh && el.taskDialog.open) syncTaskAttach(fresh);
+    toast('图片已添加');
+  });
+
+  bindPasteUpload(el.tCommentInput, () => (editingTaskId ? { task_id: editingTaskId } : null), async (asset) => {
+    commentPending.push(asset);
+    syncCommentAttach();
+  });
   el.tSubInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();

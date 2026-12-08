@@ -130,8 +130,14 @@ async function main() {
   const topCleared = await call('PATCH', `/api/tasks/${task1.data.id}`, { top_rank: null });
   check('取消 TOP3', topCleared.status === 200 && topCleared.data.top_rank === null);
 
-  // 报告里需要一个 TOP1，供简报断言
-  await call('PATCH', `/api/tasks/${task2.data.id}`, { top_rank: 1 });
+  // 完成即自动移出 TOP3（用一次性事项验证，避免影响后续断言）
+  const tempTop = await call('POST', `/api/projects/${projectId}/tasks`, { title: 'TOP 完成测试' });
+  await call('PATCH', `/api/tasks/${tempTop.data.id}`, { top_rank: 2 });
+  const doneTop = await call('PATCH', `/api/tasks/${tempTop.data.id}`, { done: true });
+  check('完成后自动移出 TOP3', doneTop.status === 200 && doneTop.data.top_rank === null && doneTop.data.done === 1);
+  const topOnDone = await call('PATCH', `/api/tasks/${tempTop.data.id}`, { top_rank: 1 });
+  check('已完成事项不能再标记 TOP3', topOnDone.status === 400);
+  await call('DELETE', `/api/tasks/${tempTop.data.id}`);
 
   let state = await call('GET', '/api/state');
   let project = state.data.projects.find((p) => p.id === projectId);
@@ -160,8 +166,15 @@ async function main() {
   const paused = await call('PATCH', `/api/projects/${projectId}`, { status: 'paused' });
   check('PATCH 项目状态为已搁置', paused.data.status === 'paused');
 
+  await call('PATCH', `/api/tasks/${task2.data.id}`, { top_rank: 1 });
   const completed = await call('POST', `/api/projects/${projectId}/complete`);
   check('POST 项目全部完成 → 状态 done', completed.status === 200 && completed.data.status === 'done');
+
+  const afterCompleteTop = await call('GET', '/api/state');
+  check(
+    '项目全部完成后清空 TOP3',
+    afterCompleteTop.data.tasks.filter((t) => t.project_id === projectId && t.top_rank).length === 0
+  );
 
   state = await call('GET', '/api/state');
   project = state.data.projects.find((p) => p.id === projectId);
@@ -340,6 +353,50 @@ async function main() {
   );
   console.log(`  导出文件：${outFile}（${(buffer.length / 1024).toFixed(1)} KB）`);
 
+  /* 8.5 图片附件 */
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAKklEQVR42mNkYPhfz0AEYBxVSF+FjIyMDAwMDP8ZGRn+MzAwMDAwMDAwAAB2cQn7GcHZ3wAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  const uploadRes = await fetch(`${BASE}/api/attachments?task_id=${task1.data.id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: PNG,
+  });
+  const asset = await uploadRes.json();
+  check(
+    '上传图片返回 201 与 URL',
+    uploadRes.status === 201 && /^\/uploads\/\d{4}\/\d{2}\/\d{2}\/.+\.png$/.test(asset.url) && asset.width === 16,
+    JSON.stringify(asset)
+  );
+
+  const imgRes = await fetch(`${BASE}${asset.url}`);
+  check(
+    '图片可直接访问',
+    imgRes.status === 200 && (imgRes.headers.get('content-type') || '').includes('image/png'),
+    String(imgRes.status)
+  );
+
+  const badUpload = await fetch(`${BASE}/api/attachments?task_id=${task1.data.id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: Buffer.from('not an image'),
+  });
+  check('非图片内容上传返回 400', badUpload.status === 400);
+
+  const imgComment = await call('POST', `/api/tasks/${task1.data.id}/comments`, {
+    body: '附图进展',
+    attachment_ids: [asset.id],
+  });
+  check('评论可绑定图片', imgComment.status === 201);
+
+  const stateImg = await call('GET', '/api/state');
+  const boundAsset = stateImg.data.attachments.find((a) => a.id === asset.id);
+  check(
+    '附件出现在状态接口并绑定到评论',
+    !!boundAsset && boundAsset.comment_id === imgComment.data.id && boundAsset.task_id === task1.data.id
+  );
+
   /* 9. 报告生成（3 风格 × 2 期间） */
   const briefRes = await fetch(`${BASE}/api/report?style=brief&period=week`);
   const briefText = await briefRes.text();
@@ -349,7 +406,8 @@ async function main() {
   );
   check('简报含期间、统计与项目', briefText.startsWith('# 周报') && briefText.includes('冒烟测试项目') && briefText.includes('整体情况'));
   check('简报体现子事项计数', /（子事项 \d\/1）/.test(briefText), '未找到子事项标记');
-  check('简报包含 TOP3 章节', briefText.includes('TOP3 重点') && briefText.includes('#1'));
+  check('简报包含 TOP3 章节', briefText.includes('TOP3 重点'));
+  check('简报包含图片链接', /\[图1\]\(http:\/\/[^\s)]+\/uploads\//.test(briefText));
   check(
     '简报带中文文件名',
     (briefRes.headers.get('content-disposition') || '').includes("filename*=UTF-8''")
@@ -370,9 +428,13 @@ async function main() {
   const ledgerBook = new ExcelJS.Workbook();
   await ledgerBook.xlsx.load(ledgerBuf);
   check(
-    '台账包含四张工作表',
-    ['报告概览', '项目台账', '事项台账', '进展流水'].every((name) => !!ledgerBook.getWorksheet(name))
+    '台账包含全部工作表',
+    ['报告概览', '项目台账', '本期推进', '事项台账', '进展流水', '图片附件'].every(
+      (name) => !!ledgerBook.getWorksheet(name)
+    )
   );
+  const attachSheet = ledgerBook.getWorksheet('图片附件');
+  check('台账图片附件表有数据', !!attachSheet && attachSheet.rowCount > 1, String(attachSheet && attachSheet.rowCount));
   check(
     '台账按项目范围过滤',
     ledgerBook.getWorksheet('项目台账').rowCount === 2,
@@ -389,6 +451,7 @@ async function main() {
       boardHtml.includes('冒烟测试项目') &&
       boardHtml.includes('打印')
   );
+  check('看板内联图片', boardHtml.includes('data:image/png;base64,'));
 
   const badStyle = await fetch(`${BASE}/api/report?style=nope&period=week`);
   check('非法报告风格返回 400', badStyle.status === 400);
@@ -445,6 +508,7 @@ async function main() {
   );
 
   /* 10. 清理 */
+  await call('DELETE', `/api/attachments/${asset.id}`);
   const del = await call('DELETE', `/api/projects/${projectId}`);
   check('DELETE 项目成功', del.status === 200);
   await call('DELETE', `/api/projects/${emptyProject.data.id}`);

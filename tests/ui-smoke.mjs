@@ -68,7 +68,8 @@ async function main() {
       consoleErrors.push(msg.params.exceptionDetails.exception?.description || 'JS 异常');
     }
     if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
-      consoleErrors.push(msg.params.entry.text);
+      const entry = msg.params.entry;
+      consoleErrors.push(`${entry.text}${entry.url ? ` <${entry.url}>` : ''}`);
     }
   });
 
@@ -101,6 +102,8 @@ async function main() {
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Page.enable');
+  await send('Network.enable');
+  await send('Network.setCacheDisabled', { cacheDisabled: true });
 
   // 允许下载，避免无头环境下 blob 下载报「下载被拦截」
   const downloadDir = path.join(os.tmpdir(), 'mytodo-downloads');
@@ -401,34 +404,117 @@ async function main() {
     (await waitFor(() => evaluate('document.querySelectorAll(".task-item.is-sub").length === 1'))) === true
   );
 
-  /* 5.8 TOP3 */
+  /* 5.8 TOP3：行内高亮 + 排前 + 完成自动移除 */
+  const topTitle = `TOP3 测试 ${Date.now()}`;
   await evaluate(`(() => {
-    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    const input = document.querySelector('.composer-input');
+    input.focus();
+    input.value = ${JSON.stringify(topTitle)};
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(() =>
+    evaluate(
+      `[...document.querySelectorAll('.task-title')].some((n) => n.textContent === ${JSON.stringify(topTitle)})`
+    )
+  );
+
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(topTitle)});
     li.querySelector('.icon-btn[aria-label="标记为 TOP3"]').click();
     return true;
   })()`);
 
   check(
-    'TOP3 栏出现并显示该事项',
+    '标记后行内出现 TOP 徽标',
     await waitFor(async () => {
-      const hidden = await evaluate('document.getElementById("top3-bar").hidden');
-      if (hidden) return '';
-      const title = await evaluate('document.querySelector(".top3-card .top3-title")?.textContent || ""');
-      return title === taskTitle ? title : '';
+      const text = await evaluate(`(() => {
+        const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(topTitle)});
+        const chip = li ? li.querySelector('.chip-top') : null;
+        return chip ? chip.textContent : '';
+      })()`);
+      return /TOP[1-3]/.test(text) ? text : '';
     })
   );
 
+  check(
+    'TOP3 排在列表最前',
+    (await waitFor(() =>
+      evaluate(`(() => {
+        const first = document.querySelector('.task-item .task-title');
+        return first && first.textContent === ${JSON.stringify(topTitle)} ? 'ok' : '';
+      })()`)
+    )) === 'ok'
+  );
+
   const topInDb = await evaluate(`fetch('/api/state').then((r) => r.json()).then((s) => {
-    const t = s.tasks.find((x) => x.title === ${JSON.stringify(taskTitle)});
+    const t = s.tasks.find((x) => x.title === ${JSON.stringify(topTitle)});
     return t ? t.top_rank : null;
   })`);
   check('TOP3 名次已落库', topInDb === 1, String(topInDb));
 
-  await evaluate('document.querySelector(".top3-card .top3-remove").click()');
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(topTitle)});
+    li.querySelector('.task-check').click();
+    return true;
+  })()`);
+
   check(
-    '取消后 TOP3 栏隐藏',
-    (await waitFor(() => evaluate('document.getElementById("top3-bar").hidden === true'))) === true
+    '完成后自动移出 TOP3',
+    (await waitFor(() =>
+      evaluate(`(() => {
+        const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(topTitle)});
+        if (!li) return '';
+        return !li.classList.contains('is-top') && !li.querySelector('.chip-top') ? 'ok' : '';
+      })()`)
+    )) === 'ok'
   );
+
+  const topAfterDone = await evaluate(`fetch('/api/state').then((r) => r.json()).then((s) => {
+    const t = s.tasks.find((x) => x.title === ${JSON.stringify(topTitle)});
+    return t ? t.top_rank : 'missing';
+  })`);
+  check('TOP3 名次已清空', topAfterDone === null, String(topAfterDone));
+
+  /* 5.9 粘贴图片 */
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('.task-item')].find((el) => el.querySelector('.task-title').textContent === ${JSON.stringify(taskTitle)});
+    li.querySelector('.task-actions .icon-btn[title="编辑"]').click();
+    return true;
+  })()`);
+  await waitFor(() => evaluate('document.getElementById("task-dialog").open'));
+
+  await evaluate(`(() => {
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAKklEQVR42mNkYPhfz0AEYBxVSF+FjIyMDAwMDP8ZGRn+MzAwMDAwMDAwAAB2cQn7GcHZ3wAAAABJRU5ErkJggg==';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }));
+    const box = document.getElementById('t-comment-input');
+    box.focus();
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+
+  check(
+    '粘贴后出现缩略图',
+    (await waitFor(() => evaluate('document.querySelectorAll("#t-comment-attach .attach-thumb").length === 1'))) === true
+  );
+
+  await evaluate('document.getElementById("t-comment-add").click()');
+  check(
+    '纯图片进展可提交并显示',
+    (await waitFor(() => evaluate('document.querySelectorAll("#t-comment-list .comment-images img").length >= 1'))) === true
+  );
+
+  const attachInDb = await evaluate(`fetch('/api/state').then((r) => r.json()).then((s) => {
+    const t = s.tasks.find((x) => x.title === ${JSON.stringify(taskTitle)});
+    return t ? s.attachments.filter((a) => a.task_id === t.id && a.comment_id).length : 0;
+  })`);
+  check('图片附件已落库并绑定评论', attachInDb >= 1, String(attachInDb));
+
+  await evaluate('document.getElementById("task-dialog").close()');
 
   /* 6. 手动进度：设为 60% 再恢复自动 */
   await evaluate('document.querySelector(".ph-progress .link-tiny").click()');

@@ -2,7 +2,7 @@
 
 一个两级结构的 TODO 应用：**项目 → 事项**。左侧选项目，右侧管事项；改动即时写入 SQLite，一键导出 Excel。
 
-> 当前版本 **v1.8.0**（2026-12-03）· 需求基线见 [docs/需求规格说明书-v1.8.md](docs/需求规格说明书-v1.8.md)
+> 当前版本 **v1.9.0**（2026-12-08）· 需求基线见 [docs/需求规格说明书-v1.9.md](docs/需求规格说明书-v1.9.md)
 
 ![界面预览](docs/preview.png)
 
@@ -19,6 +19,7 @@
 **事项（第二级）**
 
 - 输入框回车即加，支持优先级（高中低）、截止日期、备注
+- **粘贴图片**：新建事项、事项备注、进展输入框、项目描述都能直接 `Ctrl+V` 粘图；缩略图可预览（灯箱）与删除，单张 25MB、不限张数
 - **子事项**：事项下可挂子事项（两级），子事项独立拥有完成状态、进展、优先级、颜色与标签；列表按「子事项 1/3」展开收起，详情弹窗内可直接增删
 - **TOP3 重点**：主页顶部全局 TOP3 栏，最多 3 个事项（`#1~#3` 琥珀高亮，点击切换项目、✕ 取消）；事项行星标一键标记；报告里同步展示
 - 标签与颜色：16 个内置图形标签（旗子、对勾、叉号、星标、疑问、注意、时钟、日历、书签、灵感、紧急、闪电、目标、文档、关注、清单），每个事项可单独配色；列表行左侧 3px 主题色条 + 标题左侧标签色块，无标签也能看出颜色
@@ -102,6 +103,7 @@ TODO/
 │  ├─ smoke.mjs            接口 / 数据库 / Excel 回读
 │  └─ ui-smoke.mjs         真实浏览器交互（CDP 驱动）
 ├─ data/todo.db            运行时自动生成（WAL 模式）
+├─ data/uploads/           图片附件（YYYY/MM/DD/<uuid>.ext）
 ├─ docs/
 │  ├─ preview.png          界面截图
 │  ├─ 需求规格说明书-v1.0.md   1.0 需求归档（冻结）
@@ -125,6 +127,7 @@ projects 1 ──── N tasks 1 ──── N task_comments      (外键级�
 | `projects` | `id, name, description, status, due_date, progress_manual, color, sort_order, created_at, updated_at` |
 | `tasks` | `id, project_id, parent_id, title, done, priority, due_date, note, color, icon, top_rank, sort_order, created_at, completed_at` |
 | `task_comments` | `id, task_id, body, created_at` |
+| `attachments` | `id, project_id, task_id, comment_id, path, mime, bytes, width, height, created_at` |
 
 - 状态取值：`todo` / `active` / `paused` / `done`
 - 优先级取值：`high` / `medium` / `low`
@@ -133,7 +136,7 @@ projects 1 ──── N tasks 1 ──── N task_comments      (外键级�
 - TOP3：`top_rank` 取 1–3，空表示未标记；同一名次唯一，最多 3 个事项
 - 进度：`progress_manual` 为空时按事项自动计算，有值时以手动值为准
 - 日期统一 `YYYY-MM-DD` 字符串，避免时区偏移
-- 备份直接复制 `data/todo.db`（连同 `-wal`、`-shm` 一起更稳妥）
+- 备份直接复制 `data/`（含 `uploads/` 图片目录）；只备份 `todo.db` 会丢图片
 
 ## HTTP API
 
@@ -147,8 +150,11 @@ projects 1 ──── N tasks 1 ──── N task_comments      (外键级�
 | POST | `/api/projects/:id/tasks` | 在项目下新建事项（含 `icon`、`color`；传 `parent_id` 即创建子事项） |
 | PATCH | `/api/tasks/:id` | 改标题 / 完成 / 优先级 / 截止日期 / 备注 / 标签 / 颜色 / TOP3 名次（`top_rank`，传 `null` 取消） / 所属项目 |
 | DELETE | `/api/tasks/:id` | 删除事项 |
-| POST | `/api/tasks/:id/comments` | 追加一条进展记录 |
+| POST | `/api/tasks/:id/comments` | 追加一条进展记录（可带 `attachment_ids`，允许纯图片） |
 | DELETE | `/api/comments/:id` | 删除单条进展 |
+| POST | `/api/attachments?task_id=<id>` / `?project_id=<id>` | 上传图片（原始二进制，`Content-Type: image/*`，≤25MB），返回 `{ id, path, url, width, height }` |
+| DELETE | `/api/attachments/:id` | 删除图片（同时删磁盘文件） |
+| GET | `/uploads/<path>` | 读取图片（仅限 `data/uploads` 内） |
 | POST | `/api/projects/:id/complete` | 全部事项完成 + 项目置为已完成 |
 | POST | `/api/projects/:id/reopen` | 项目状态回到进行中 |
 | POST | `/api/projects/:id/clear-completed` | 清除该项目已完成事项 |
@@ -184,6 +190,7 @@ npm run test:ui               # 另开一个终端
 - [需求规格说明书 v1.6](docs/需求规格说明书-v1.6.md)：1.6 周报内容重构 + PPT（每项目一页）
 - [需求规格说明书 v1.7](docs/需求规格说明书-v1.7.md)：1.7 子事项（两级）
 - [需求规格说明书 v1.8](docs/需求规格说明书-v1.8.md)：1.8 TOP3 重点
+- [需求规格说明书 v1.9](docs/需求规格说明书-v1.9.md)：1.9 图片粘贴
 - [更新日志](CHANGELOG.md)
 - 版本归档：本地执行 `npm run archive` 生成 `archive/MyTODO-v<版本>.zip`（构建产物，不入库）
 

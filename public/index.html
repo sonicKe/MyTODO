@@ -21,7 +21,7 @@
           </svg>
         </span>
         <div class="brand-text">
-          <h1>待办清单<span class="version">v1.8.0</span></h1>
+          <h1>待办清单<span class="version">v1.9.0</span></h1>
           <p id="date-line">加载中…</p>
         </div>
       </div>
@@ -62,11 +62,6 @@
       </div>
     </header>
 
-    <section class="top3-bar" id="top3-bar" aria-label="TOP3 重点" hidden>
-      <span class="top3-label">TOP3</span>
-      <div class="top3-list" id="top3-list"></div>
-    </section>
-
     <main class="layout">
       <aside class="sidebar">
         <div class="sidebar-head">
@@ -95,6 +90,7 @@
           <span class="field-label">描述（可选）</span>
           <textarea id="p-desc" rows="2" maxlength="500" placeholder="一句话说明这个项目的目标"></textarea>
         </label>
+        <div class="attach-strip" id="p-attach" hidden></div>
         <div class="field-row">
           <label class="field">
             <span class="field-label">状态</span>
@@ -201,6 +197,7 @@
           <span class="field-label">备注</span>
           <textarea id="t-note" rows="2" maxlength="1000" placeholder="补充说明、链接、验收标准…"></textarea>
         </label>
+        <div class="attach-strip" id="t-attach" hidden></div>
 
         <section class="comment-block" id="t-sub-block">
           <div class="comment-head">
@@ -229,6 +226,7 @@
             ></textarea>
             <button type="button" class="btn btn-primary" id="t-comment-add">添加进展</button>
           </div>
+          <div class="attach-strip" id="t-comment-attach" hidden></div>
           <p class="comment-hint" id="t-comment-hint"></p>
         </section>
 
@@ -269,6 +267,10 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <div class="lightbox" id="lightbox" hidden>
+      <img id="lightbox-img" alt="预览图片" />
+    </div>
 
     <script src="app.js" type="module"></script>
   </body>
